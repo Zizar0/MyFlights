@@ -9,6 +9,7 @@ const Icon = {
   dots: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.200"/><circle cx="12" cy="12" r="2.200"/><circle cx="19" cy="12" r="2.200"/></svg>',
   pen: svgI('<path d="M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4"/>'), copy: svgI('<rect x="8" y="8" width="12" height="13" rx="2.500"/><path d="M16 8V5.500A2.500 2.500 0 0 0 13.500 3h-7A2.500 2.500 0 0 0 4 5.500v8A2.500 2.500 0 0 0 6.500 16H8"/>'),
   gear: svgI('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/>'),
+  ticket: svgI('<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>'), clock: svgI('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'),
   one: svgI('<path d="M5 9h14M5 15h14"/>'), many: svgI('<path d="M5 6h14M5 12h14M5 18h14"/>')
 };
 const Art = {

@@ -13,7 +13,7 @@ const UNIT = {km: [1, 'km', 'kilomètres'], mi: [.621371, 'mi', 'miles'], nm: [.
 const dist = km => `${nf.format(km * UNIT[S.unit][0])} ${UNIT[S.unit][1]}`;
 const pretty2 = n => `${n.slice(0, 2)} ${n.slice(2)}`;
 const pl = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-const keepPref = () => { try { localStorage.setItem('reglages', JSON.stringify({unit: S.unit, dense: S.dense})); } catch {} };
+const keepPref = () => { try { localStorage.setItem('reglages', JSON.stringify({unit: S.unit, dense: S.dense, trip: S.trip, margin: S.margin})); } catch {} };
 const hm = (ms, tz) => Core.local(ms, tz).slice(11);
 const date = (ms, tz, o = {weekday: 'long', day: 'numeric', month: 'long'}) => new Intl.DateTimeFormat('fr-FR', {...o, timeZone: tz}).format(ms);
 const span = ms => { let m = Math.max(0, Math.round(ms / 6e4)); const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); m %= 60;
@@ -62,7 +62,7 @@ async function connect() {
     if (!q.metadata.fromCache) { clearTimeout(slow); S.saved = 'ok'; S.loaded = true; }
     const list = q.docs.map(d => ({...d.data(), id: d.id}));
     if (S.demo) S.real = list; else S.flights = list;
-    if (list.length) S.loaded = true; notice(); if (!S.demo && S.view !== 'ajouter') lightUp();
+    if (list.length) S.loaded = true; notice(); if (!q.metadata.fromCache) tidy(); if (!S.demo && S.view !== 'ajouter') lightUp();
   }, () => { clearTimeout(slow); store = null; S.saved = 'off'; S.loaded = true; notice(); render(); });
 }
 const lightUp = () => { if (document.activeElement?.matches('#panel input,#panel select')) return; if (S.view !== 'ajouter') render(true); else tools(); };
@@ -92,7 +92,7 @@ function bar() {
 // Menu déroulant : son contenu suit l'écran affiché
 function menuItems() {
   const v = S.view === 'vols' && S.sel && get(S.sel), some = flown().length, n = coming().length, can = dl && S.flights.length && !S.demo;
-  if (v) return [['edit', 'pen', 'Modifier'], dl && !v.off && !v.notime && ['ics-one', 'cal', 'Ajouter au calendrier'], ['copy', 'copy', 'Copier pour un proche'], 0, ['del', 'bin', 'Supprimer ce vol', 'red-i']];
+  if (v) return [['edit', 'pen', 'Modifier'], dl && !v.off && !v.notime && ['ics-one', 'cal', 'Ajouter au calendrier'], ['copy', 'copy', 'Copier pour un proche'], !S.demo && ['pass', 'ticket', passes?.has(v.id) ? 'Carte d’embarquement' : 'Ajouter ma carte'], 0, ['del', 'bin', 'Supprimer ce vol', 'red-i']];
   return [['m-add', 'plus', 'Ajouter un vol'], some && ['m-card', 'share', 'Créer ma carte'], some && ['m-recap', 'star', `Bilan ${years()[0]}`], 0, S.view === 'passeport' && !S.stat && some && ['m-dense', S.dense ? 'one' : 'many', S.dense ? 'Liste détaillée' : 'Liste compacte'], ['m-unit', 'unit', 'Unités'], dl && n && ['ics', 'cal', 'Exporter vers le calendrier'], 0, SOLO ? ['file', 'inn', 'Importer des vols'] : mcp && sample && ['gmail', 'mail', 'Chercher dans Gmail'], can && ['backup', 'out', 'Exporter mes vols'], 0, ['settings', 'gear', 'Réglages']];
 }
 function menu(open, focus) {
@@ -160,19 +160,79 @@ function list() {
   if (!S.flights.length) return `<h2>Où pars-tu ?</h2><p class="soft">Ajoute un vol et suis-le sur le globe : compte à rebours, heures locales, retards, correspondances, et ton passeport de voyageur qui se remplit.</p>
   <div class="row" style="margin:20px 0"><a class="btn go" href="#ajouter">Ajouter un vol</a>${mcp && sample ? '<button data-act="gmail">Chercher dans Gmail</button>' : SOLO ? '<button data-act="file">Importer mes vols</button>' : ''}</div><button class="flat" data-act="demo">Voir avec des vols d’exemple</button>`;
   let h = ''; const first = up.find(v => !v.off) || up[0], rest = up.filter(v => v !== first);
-  if (first) h += card(first, now) + (rest.length ? `<h3>Ensuite</h3><ul>${link(first, rest[0])}${rest.map((v, i) => item(v) + link(v, rest[i + 1])).join('')}</ul>` : '');
+  const near = up.find(v => Core.phase(v, now) === 'next' && !v.notime && v.d - now < DAY), live = first && Core.phase(first, now) === 'air' ? first : near || first;
+  if (first) h += (near ? dayCard(near, now) + ticket(near) + '<div class="gap"></div>' : '') + card(first, now) + (live && live !== near && !live.off && live.d - now < 2 * DAY ? ticket(live) : '') + (rest.length ? `<h3>Ensuite</h3><ul>${link(first, rest[0])}${rest.map((v, i) => item(v) + link(v, rest[i + 1])).join('')}</ul>` : '');
   else h += `<div class="empty">${Icon.plane}<div><b>Aucun vol prévu</b><p class="soft">Touche + pour ajouter ton prochain départ.</p></div></div>`;
   if (past.length) h += `<div class="ghead"><h3>Derniers vols</h3><a href="#passeport" data-past>Tous les vols (${past.length})</a></div><ul>${past.slice(0, 5).map(item).join('')}</ul>`;
   return h;
 }
 
+/* ---------- jour J ---------- */
+const isFar = v => v.a.cc !== v.b.cc && v.km > 3000, trip = () => S.trip ?? 45, margin = v => S.margin ?? (v && isFar(v) ? 180 : 120);
+const linked = v => views().some(x => !x.off && x.d < v.d && Core.connection(x, v) != null);
+// Les grandes étapes avant le décollage ; en correspondance, on ne part pas de chez soi
+function dayJ(v) {
+  const board = v.d - (isFar(v) ? 60 : 40) * 6e4, there = v.d - margin(v) * 6e4, go = there - trip() * 6e4;
+  return linked(v) ? [[board, 'Embarquement', 'Embarquement vers']] : [[go, 'Pars dans', 'Pars à'], [there, 'Sois à l’aéroport dans', 'À l’aéroport à'], [board, 'Embarquement dans', 'Embarquement vers']];
+}
+function nextStep(v, now) {
+  const l = dayJ(v), i = l.findIndex(x => x[0] > now); if (i < 0) return ['Embarquement en cours, décollage dans', span(v.d - now)];
+  return [i === 0 && l.length === 1 ? 'Embarquement dans' : l[i][1], span(l[i][0] - now)];
+}
+const step2 = (k, l, n) => `<div class="stp"><span>${l}</span><button data-act="less" data-k="${k}" aria-label="${l} : moins">−</button><b>${span(n * 6e4)}</b><button data-act="more" data-k="${k}" aria-label="${l} : plus">+</button></div>`;
+const steppers = v => step2('trip', 'Trajet jusqu’à l’aéroport', trip()) + step2('margin', 'Avance à l’aéroport', margin(v));
+function ticket(v) {
+  if (S.demo) return ''; const has = passes?.has(v.id); if (!has && Core.phase(v, Date.now()) === 'past') return '';
+  return `<button class="ticket ${has ? 'has' : ''}" data-act="pass" data-id="${esc(v.id)}">${Icon.ticket}<span><b>${has ? 'Carte d’embarquement' : 'Ajouter ma carte d’embarquement'}</b><small>${has ? 'Toucher pour l’afficher en grand' : 'Une capture d’écran ou une photo'}</small></span>${has ? Icon.next : Icon.plus}</button>`;
+}
+function dayCard(v, now) {
+  const l = dayJ(v), [a, b] = nextStep(v, now), day = t => Core.local(t, v.a.tz).slice(0, 10), info = [['Terminal', v.termD], ['Porte', v.gate], ['Siège', v.seat]].filter(x => x[1]);
+  return `<section class="dj"><h2>Jour J</h2><p data-ja="${esc(v.id)}">${a}</p><div class="huge" data-jb="${esc(v.id)}">${b}</div>
+  <dl>${l.map(([t, , k]) => `<div class="${now >= t ? 'past' : ''}"><dt>${k}</dt><dd>${hm(t, v.a.tz)}${day(t) !== day(v.d) ? ' <small>la veille</small>' : ''}</dd></div>`).join('')}</dl>
+  ${info.length ? `<dl class="inf">${info.map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>` : ''}
+  ${l.length > 1 ? steppers(v) : '<p>Tu es en correspondance : pas de trajet à prévoir.</p>'}</section>`;
+}
+
+/* ---------- cartes d'embarquement : images gardées sur cet appareil ---------- */
+let passes = null, passFor = null;
+const Vault = {
+  open() { return this.db ||= new Promise((ok, ko) => { const q = indexedDB.open('mes-vols-cartes', 1); q.onupgradeneeded = () => q.result.createObjectStore('c'); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); }).catch(e => { this.db = null; throw e; }); },
+  async run(mode, fn) { const db = await this.open(); return new Promise((ok, ko) => { const t = db.transaction('c', mode), q = fn(t.objectStore('c')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => ko(t.error); }); },
+  keys() { return this.run('readonly', s => s.getAllKeys()); }, get(k) { return this.run('readonly', s => s.get(k)); }, set(k, v) { return this.run('readwrite', s => s.put(v, k)); }, del(k) { return this.run('readwrite', s => s.delete(k)); }
+};
+async function loadPasses() { try { passes = new Set(await Vault.keys()); } catch (e) { console.warn(e); passes = new Set(); } if (S.view !== 'ajouter' && passes.size) lightUp(); }
+// Au démarrage, efface les cartes dont le vol n'existe plus
+async function tidy() { if (tidy.done || !passes || S.demo) return; tidy.done = true; for (const k of [...passes]) if (!S.flights.some(f => f.id === k)) { passes.delete(k); await Vault.del(k).catch(() => {}); } }
+const pick = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/*', id: 'f-pass', className: 'hide', tabIndex: -1}); pick.setAttribute('aria-hidden', 'true'); document.body.append(pick);
+pick.addEventListener('change', async () => {
+  const f = pick.files[0], id = passFor; pick.value = ''; if (!f || !id) return;
+  const u = URL.createObjectURL(f), im = new Image(); im.src = u;
+  try { await im.decode(); } catch { URL.revokeObjectURL(u); return toast('Image illisible. Fais une capture d’écran de ta carte et choisis-la.'); }
+  let data = f; const big = Math.max(im.naturalWidth, im.naturalHeight);
+  if (f.size > 25e5) { const k = Math.min(1, 2600 / big), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); data = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)) || f; }
+  URL.revokeObjectURL(u);
+  try { await Vault.set(id, {type: data.type, data: await data.arrayBuffer()}); passes ||= new Set(); passes.add(id); render(true); showPass(id); } catch (e) { console.warn(e); toast('Enregistrement impossible : la mémoire de l’appareil est peut-être pleine.'); }
+});
+let awake = null; const wake = async () => { try { awake = await navigator.wakeLock?.request('screen'); } catch {} };
+async function showPass(id) {
+  let x; try { x = await Vault.get(id); } catch {} if (!x) return toast('Carte introuvable. Ajoute-la de nouveau.');
+  const v = get(id), d = $('#pass'), u = URL.createObjectURL(new Blob([x.data], {type: x.type})); passFor = id;
+  d.innerHTML = `<div class="ph">${v ? `<span><b>${esc(pretty2(v.num))}</b> ${v.from} → ${v.to}${v.seat ? ', siège ' + esc(v.seat) : ''}${v.gate ? ', porte ' + esc(v.gate) : ''}</span>` : '<span></span>'}<button class="round" data-act="pass-close" aria-label="Fermer">${Icon.close}</button></div><div class="pz"><img src="${u}" alt="Carte d’embarquement"></div><div class="pf"><button data-act="pass-new">Remplacer</button><button data-act="pass-del">Supprimer</button></div>`;
+  d.onclose = () => { URL.revokeObjectURL(u); awake?.release().catch(() => {}); awake = null; d.innerHTML = ''; }; d.showModal(); wake();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#pass').open) wake(); });
+$('#pass').addEventListener('click', e => {
+  if (e.target.tagName === 'IMG') { const z = e.target.parentNode, r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (z.classList.toggle('big')) z.scrollTo(x * z.scrollWidth - z.clientWidth / 2, y * z.scrollHeight - z.clientHeight / 2); }
+  const a = e.target.closest('[data-act]')?.dataset.act; if (a) { e.stopPropagation(); acts[a](); }
+});
+
 /* ---------- détail ---------- */
 function detail(v) {
-  const now = Date.now(), p = Core.phase(v, now), tzd = (Core.offset(v.r, v.b.tz) - Core.offset(v.r, v.a.tz)) / H, far = v.a.cc !== v.b.cc && v.km > 3000;
+  const now = Date.now(), p = Core.phase(v, now), tzd = (Core.offset(v.r, v.b.tz) - Core.offset(v.r, v.a.tz)) / H, far = isFar(v), lk = linked(v);
   const facts = [['Terminal', v.termD], ['Porte', v.gate], ['Siège', v.seat], ['Classe', v.cls], ['Réservation', v.ref], ['Terminal d’arrivée', v.termA], ['Porte d’arrivée', v.gateA], ['Tapis bagages', v.belt], ['Avion', v.ac], ['Immatriculation', v.reg], ['Motif', v.why], [v.guess ? 'Durée estimée' : 'Durée', span(v.dur)], ['Décalage', tzd ? `${tzd > 0 ? '+' : '−'}${String(Math.abs(tzd)).replace('.', ',')} h` : 'aucun']].filter(x => x[1]);
-  const steps = [[v.d - (far ? 3 : 2) * H, 'Être à l’aéroport', 'Marge conseillée', v.a.tz], [v.d - (far ? 60 : 40) * 6e4, 'Embarquement', 'Heure habituelle, vérifie ta carte', v.a.tz], [v.d, `Départ de ${v.a.city}`, v.a.name, v.a.tz], [v.r, `Arrivée à ${v.b.city}`, v.b.name + (tzd ? `. Chez toi au départ, il sera ${hm(v.r, v.a.tz)}` : ''), v.b.tz]];
+  const steps = [...(lk ? [] : [[v.d - (margin(v) + trip()) * 6e4, 'Partir de chez toi', `${span(trip() * 6e4)} de trajet`, v.a.tz], [v.d - margin(v) * 6e4, 'Être à l’aéroport', `${span(margin(v) * 6e4)} d’avance`, v.a.tz]]), [v.d - (far ? 60 : 40) * 6e4, 'Embarquement', 'Heure habituelle, vérifie ta carte', v.a.tz], [v.d, `Départ de ${v.a.city}`, v.a.name, v.a.tz], [v.r, `Arrivée à ${v.b.city}`, v.b.name + (tzd ? `. Chez toi au départ, il sera ${hm(v.r, v.a.tz)}` : ''), v.b.tz]];
   const w = web[v.id], old = v.web, next = views().find(x => x.d > v.d && Core.connection(v, x) != null);
-  return `${card(v, now, 'div')}
+  return `${card(v, now, 'div')}${ticket(v)}${p === 'next' && !v.notime && v.d - now < DAY ? dayCard(v, now) : ''}
   ${p === 'air' ? '<p class="soft small" style="margin-top:8px">Position estimée d’après les horaires, pas un signal radar.</p>' : ''}
   <dl class="facts">${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>
   ${next ? `<ul style="margin:18px 0 0 -58px">${link(v, next)}</ul>` : ''}
@@ -267,7 +327,7 @@ function ics(list) {
   const z = ms => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, ''), t = x => String(x).replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n'), fold = x => { const o = []; for (let c = [...x]; c.length; ) o.push(c.splice(0, 36).join('')); return o.join('\r\n '); };
   const ev = list.map(v => ['BEGIN:VEVENT', `UID:${v.id}@mes-vols`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(v.d)}`, `DTEND:${z(v.r)}`, `SUMMARY:${t(`Vol ${pretty2(v.num)} ${v.a.city} – ${v.b.city}`)}`, `LOCATION:${t(`${v.a.name} (${v.from})`)}`,
     `DESCRIPTION:${t([`Départ ${hm(v.d, v.a.tz)} (${v.from}), arrivée ${v.guess ? 'estimée ' : ''}${hm(v.r, v.b.tz)} heure locale (${v.to})`, v.termD && 'Terminal ' + v.termD, v.gate && 'Porte ' + v.gate, v.seat && 'Siège ' + v.seat].filter(Boolean).join('\n'))}`,
-    ...[['-P1D', 'Vol demain'], ['-PT3H', 'Vol dans 3 heures']].flatMap(([g, m]) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${g}`, `DESCRIPTION:${t(`${m} : ${pretty2(v.num)}`)}`, 'END:VALARM']), 'END:VEVENT'].map(fold).join('\r\n'));
+    ...[['-P1D', 'Vol demain'], ['-PT3H', 'Vol dans 3 heures'], ...(S.trip != null && !linked(v) ? [[`-PT${trip() + margin(v)}M`, 'C’est l’heure de partir']] : [])].flatMap(([g, m]) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${g}`, `DESCRIPTION:${t(`${m} : ${pretty2(v.num)}`)}`, 'END:VALARM']), 'END:VEVENT'].map(fold).join('\r\n'));
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mes vols//FR', ...ev, 'END:VCALENDAR', ''].join('\r\n');
 }
 const coming = () => views().filter(v => !v.off && !v.notime && v.d > Date.now());
@@ -276,10 +336,10 @@ async function saveIcs(list, name) { try { await dl.save({filename: name + '.ics
 /* ---------- réglages ---------- */
 function settings() {
   const n = coming().length, row = (k, i, t, x) => `<details data-d="${k}" ${S.open === k ? 'open' : ''}><summary>${Icon[i]}<span>${t}</span>${Icon.next}</summary><div>${x}</div></details>`, grp = (t, x) => `<h3 class="cap">${t}</h3><div class="set">${x}</div>`;
-  return grp('Alertes et ajouts', row('cal', 'cal', 'Calendrier et rappels', `<p>Mets tes vols à venir dans ton calendrier, avec un rappel la veille et trois heures avant. Le calendrier les montre aussi sur ta montre et dans ses widgets.</p>${dl ? `<button data-act="ics" ${n ? '' : 'disabled'}>${n ? `Exporter ${pl(n, 'vol')}` : 'Aucun vol à venir'}</button>` : '<p>Export indisponible ici.</p>'}<p>Si un horaire change, exporte de nouveau.</p>`) + (SOLO ? '' : row('mail', 'mail', 'Ajouter depuis Gmail', '<p>Cherche tes confirmations de vol dans tes mails.</p><button data-act="gmail">Ouvrir</button>')))
+  return grp('Alertes et ajouts', row('cal', 'cal', 'Calendrier et rappels', `<p>Mets tes vols à venir dans ton calendrier, avec un rappel la veille, trois heures avant, et à l’heure de partir si tu as réglé ton trajet. Le calendrier les montre aussi sur ta montre et dans ses widgets.</p>${dl ? `<button data-act="ics" ${n ? '' : 'disabled'}>${n ? `Exporter ${pl(n, 'vol')}` : 'Aucun vol à venir'}</button>` : '<p>Export indisponible ici.</p>'}<p>Si un horaire change, exporte de nouveau.</p>`) + row('jour', 'clock', 'Mode jour J', `<p>La veille et le jour du vol, l’appli te dit à quelle heure partir.</p><div class="stps">${steppers()}</div>${S.margin == null ? '<p>Par défaut, l’avance passe à 3 h pour un long vol international.</p>' : ''}`) + (SOLO ? '' : row('mail', 'mail', 'Ajouter depuis Gmail', '<p>Cherche tes confirmations de vol dans tes mails.</p><button data-act="gmail">Ouvrir</button>')))
     + grp('Personnaliser', row('nom', 'user', 'Mon nom', `<label>Affiché sur tes cartes<input id="f-name" maxlength="40" autocomplete="off" placeholder="Ton prénom ou ton pseudo" value="${esc(S.look.name)}"></label>`) + row('unit', 'unit', 'Unités', `<p>Distances</p>${seg('unit', [['km', 'Kilomètres'], ['mi', 'Miles'], ['nm', 'Nautiques']], S.unit)}`))
     + grp('Gérer', (SOLO ? row('imp', 'inn', 'Importer des vols', '<p>Un export Flighty (.csv) ou une sauvegarde (.json). Les doublons sont ignorés.</p><button data-act="file">Choisir un fichier</button>') : '') + row('exp', 'out', 'Exporter mes vols', `<p>Une copie de tes ${S.flights.length} vols, à garder en lieu sûr.</p><button data-act="backup" ${S.flights.length && dl && !S.demo ? '' : 'disabled'}>Exporter</button>`) + row('del', 'bin', 'Tout effacer', `<p>Supprime tous les vols de l’appli.</p><button data-act="wipe" class="danger" ${S.flights.length && !S.demo ? '' : 'disabled'}>${S.sure ? 'Toucher encore pour confirmer' : `Effacer ${S.flights.length} vols`}</button>`))
-    + grp('Aide', row('faq', 'help', 'Questions fréquentes', '<p><b>Où sont mes vols ?</b><br>' + (SOLO ? 'Uniquement sur ce téléphone. Exporte-les de temps en temps.' : 'Dans ton espace privé de cette page Claude.') + '</p><p><b>L’avion est-il suivi en direct ?</b><br>Non, sa position est calculée avec les horaires. Chaque vol a un lien vers Flightradar24.</p><p><b>Puis-je avoir des alertes de retard ?</b><br>Pas depuis cette appli. Les rappels du calendrier suivent l’horaire que tu as saisi.</p><p><b>À qui sont les logos ?</b><br>À leurs compagnies. Ils servent seulement à reconnaître tes vols.</p>') + row('new', 'star', 'Nouveautés', '<p>Vrais logos de 230 compagnies. Les autres gardent leur code en couleur.</p><p>Passeport en cartes, statistiques de retards et d’avions, bilan de l’année, recherche et tri des vols passés, calendrier, unités et réglages.</p>'));
+    + grp('Aide', row('faq', 'help', 'Questions fréquentes', '<p><b>Où sont mes vols ?</b><br>' + (SOLO ? 'Uniquement sur ce téléphone. Exporte-les de temps en temps.' : 'Dans ton espace privé de cette page Claude.') + '</p><p><b>L’avion est-il suivi en direct ?</b><br>Non, sa position est calculée avec les horaires. Chaque vol a un lien vers Flightradar24.</p><p><b>Puis-je avoir des alertes de retard ?</b><br>Pas depuis cette appli. Les rappels du calendrier suivent l’horaire que tu as saisi.</p><p><b>Où sont mes cartes d’embarquement ?</b><br>Seulement sur cet appareil. Elles ne sont pas dans l’export, garde aussi l’original.</p><p><b>À qui sont les logos ?</b><br>À leurs compagnies. Ils servent seulement à reconnaître tes vols.</p>') + row('new', 'star', 'Nouveautés', '<p>Carte d’embarquement et mode jour J.</p><p>Vrais logos de 230 compagnies. Les autres gardent leur code en couleur.</p><p>Passeport en cartes, statistiques de retards et d’avions, bilan de l’année, recherche et tri des vols passés, calendrier, unités et réglages.</p>'));
 }
 document.addEventListener('toggle', e => { const d = e.target.dataset?.d; if (!d || !e.target.isConnected) return; if (e.target.open) { S.open = d; for (const x of document.querySelectorAll('details[data-d][open]')) if (x !== e.target) x.open = false; } else if (S.open === d) S.open = ''; }, true);
 
@@ -432,6 +492,10 @@ function demo() {
 
 /* ---------- événements ---------- */
 const acts = {
+  pass(b) { const id = b.dataset.id || S.sel; if (passes?.has(id)) showPass(id); else { passFor = id; pick.click(); } }, 'pass-close'() { $('#pass').close(); }, 'pass-new'() { $('#pass').close(); pick.click(); },
+  async 'pass-del'() { const id = passFor; $('#pass').close(); let x; try { x = await Vault.get(id); await Vault.del(id); } catch { return toast('Suppression impossible. Réessaie.'); } passes.delete(id); render(true); toast('Carte supprimée', 'Annuler', async () => { try { await Vault.set(id, x); passes.add(id); render(true); } catch { toast('Impossible de la remettre.'); } }); },
+  less(b) { acts.step(b, -15); }, more(b) { acts.step(b, 15); },
+  step(b, n) { const k = b.dataset.k, near = S.sel ? get(S.sel) : views().find(v => Core.phase(v, Date.now()) === 'next' && !v.notime), cur = k === 'trip' ? trip() : margin(S.view === 'reglages' ? null : near), a = b.dataset.act; S[k] = Math.max(k === 'trip' ? 0 : 30, Math.min(360, cur + n)); keepPref(); render(true); $(`#panel [data-act=${a}][data-k=${k}]`)?.focus({preventScroll: true}); },
   menu(b, e) { menu($('#menu').hidden, e.detail === 0); }, 'm-add'() { go('ajouter'); }, 'm-card'() { jump('passeport', () => S.card = true); }, 'm-recap'() { jump('passeport', () => { S.year = years()[0]; S.stat = 'bilan'; }); },
   'm-dense'() { S.dense = !S.dense; keepPref(); render(true); $('#passes')?.scrollIntoView(); }, 'm-unit'() { S.open = 'unit'; acts.settings(); },
   settings() { S.back = S.view; S.sure = false; go('reglages'); }, leave() { go(S.back === 'passeport' ? 'passeport' : 'vols'); }, 'stat-off'() { S.stat = null; render(true); panel.scrollTop = 0; }, grab() { S.tall = !S.tall; render(true); },
@@ -500,17 +564,18 @@ panel.addEventListener('submit', async e => {
 setInterval(() => {
   if (!ready || document.hidden) return; const now = Date.now();
   for (const el of document.querySelectorAll('[data-c]')) { const v = get(el.dataset.c); if (v) el.textContent = head(v, now)[1]; }
-  const s = views().map(v => Core.phase(v, now)).join(); if (s !== lastSig) { if (lastSig && S.view !== 'ajouter') lightUp(); lastSig = s; }
+  for (const el of document.querySelectorAll('[data-ja],[data-jb]')) { const v = get(el.dataset.ja || el.dataset.jb); if (v && now < v.d) el.textContent = nextStep(v, now)[el.dataset.ja ? 0 : 1]; }
+  const s = views().map(v => Core.phase(v, now) + (v.d > now && v.d - now < DAY ? dayJ(v).filter(x => x[0] <= now).length : '')).join(); if (s !== lastSig) { if (lastSig && S.view !== 'ajouter') lightUp(); lastSig = s; }
 }, 5000);
 setInterval(() => { if (!document.hidden) Globe.ask(); }, 30000);
 
 /* ---------- démarrage ---------- */
 async function start(d = {}) {
-  try { const p = JSON.parse(localStorage.getItem('reglages')); if (p) { if (UNIT[p.unit]) S.unit = p.unit; S.dense = !!p.dense; } } catch {}
+  try { const p = JSON.parse(localStorage.getItem('reglages')); if (p) { if (UNIT[p.unit]) S.unit = p.unit; S.dense = !!p.dense; for (const k of ['trip', 'margin']) if (Number.isFinite(p[k])) S[k] = p[k]; } } catch {}
   try { const l = JSON.parse(localStorage.getItem('carte')); if (l) S.look = {size: Card.sizes[l.size] ? l.size : 'carte', look: Card.looks[l.look] ? l.look : 'nuit', name: String(l.name || '').slice(0, 40)}; } catch {}
   for (const k of ['draft', 'mode', 'text', 'found', 'sel', 'year', 'span', 'look']) if (d?.[k] != null) S[k] = d[k];
   try { Globe.world(await Core.load()); } catch (e) { console.error(e); panel.innerHTML = '<h2>Chargement impossible</h2><p class="soft">Les cartes et aéroports n’ont pas pu être chargés. Recharge la page.</p>'; return; }
-  ready = true; S.view = ''; const keep = {...S}; route(); if (S.view === 'vols') S.sel = keep.sel; if (S.view === 'passeport') S.card = !!d?.card; render(true); connect();
+  ready = true; S.view = ''; const keep = {...S}; route(); if (S.view === 'vols') S.sel = keep.sel; if (S.view === 'passeport') S.card = !!d?.card; render(true); loadPasses().finally(connect);
 }
 window.claude?.hot?.snapshot(() => ({draft: S.draft, mode: S.mode, text: S.text, found: S.found, sel: S.demo ? null : S.sel, year: S.year, span: S.span, look: S.look, card: S.card}));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
