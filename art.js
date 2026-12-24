@@ -10,6 +10,8 @@ const Icon = {
   pen: svgI('<path d="M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4"/>'), copy: svgI('<rect x="8" y="8" width="12" height="13" rx="2.500"/><path d="M16 8V5.500A2.500 2.500 0 0 0 13.500 3h-7A2.500 2.500 0 0 0 4 5.500v8A2.500 2.500 0 0 0 6.500 16H8"/>'),
   gear: svgI('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/>'),
   ticket: svgI('<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>'), clock: svgI('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'),
+  globe: svgI('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5.500-5 12.500 0 18 5-5.500 5-12.500 0-18"/>'), flag: svgI('<path d="M5 21V4c4-2 7 2 14 0v10c-7 2-10-2-14 0"/>'), map: svgI('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'), pin: svgI('<path d="M12 21c-5-6-7-8.500-7-11.500a7 7 0 0 1 14 0C19 12.500 17 15 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>'),
+  sun: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'), moon: svgI('<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>'), cup: svgI('<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3"/>'), medal: svgI('<circle cx="12" cy="15" r="6"/><path d="M8.500 10L5 3h5l2 4 2-4h5l-3.500 7"/>'),
   one: svgI('<path d="M5 9h14M5 15h14"/>'), many: svgI('<path d="M5 6h14M5 12h14M5 18h14"/>')
 };
 const Art = {

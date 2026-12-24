@@ -1,14 +1,15 @@
 // Fonctions pures : aéroports, fuseaux horaires, distances, statistiques.
 const Core = {
-  airports: [], byCode: {}, airlines: {}, logos: {},
+  airports: [], byCode: {}, airlines: {}, logos: {}, land: {}, shapes: [],
   // Noms français des villes les plus courantes ; les autres gardent leur nom d'origine.
   fr: {LHR:'Londres',LGW:'Londres',STN:'Londres',LTN:'Londres',LCY:'Londres',EDI:'Édimbourg',BRU:'Bruxelles',CRL:'Charleroi',GVA:'Genève',BSL:'Bâle-Mulhouse',MLH:'Bâle-Mulhouse',BCN:'Barcelone',MAD:'Madrid',SVQ:'Séville',VLC:'Valence',AGP:'Malaga',PMI:'Palma de Majorque',FCO:'Rome',CIA:'Rome',MXP:'Milan',LIN:'Milan',BGY:'Milan Bergame',VCE:'Venise',NAP:'Naples',FLR:'Florence',LIS:'Lisbonne',ATH:'Athènes',JTR:'Santorin',CPH:'Copenhague',WAW:'Varsovie',KRK:'Cracovie',VIE:'Vienne',MUC:'Munich',FRA:'Francfort',CGN:'Cologne',HAM:'Hambourg',OTP:'Bucarest',KBP:'Kiev',TBS:'Tbilissi',CAI:'Le Caire',ALG:'Alger',RAK:'Marrakech',CMN:'Casablanca',TNG:'Tanger',FEZ:'Fès',DXB:'Dubaï',DWC:'Dubaï',AUH:'Abou Dabi',PEK:'Pékin',PKX:'Pékin',PVG:'Shanghai',SHA:'Shanghai',HKG:'Hong Kong',ICN:'Séoul',GMP:'Séoul',SIN:'Singapour',KUL:'Kuala Lumpur',SGN:'Hô Chi Minh-Ville',HAN:'Hanoï',MNL:'Manille',DEL:'New Delhi',BOM:'Bombay',DPS:'Bali Denpasar',MEX:'Mexico',HAV:'La Havane',YUL:'Montréal',YQB:'Québec',SFO:'San Francisco',MSY:'La Nouvelle-Orléans',RUN:'La Réunion',MRU:'Île Maurice',PTP:'Pointe-à-Pitre',FDF:'Fort-de-France',CAY:'Cayenne',PPT:'Papeete',NOU:'Nouméa',KEF:'Reykjavik',DUB:'Dublin',CDG:'Paris',ORY:'Paris',BVA:'Paris Beauvais',NCE:'Nice',LYS:'Lyon',MRS:'Marseille',ETM:'Eilat',MLE:'Malé',PPP:'Proserpine',AVV:'Melbourne Avalon',SEZ:'Mahé'},
   hubs: 'CDG ORY LHR JFK EWR FCO MXP HND NRT DXB PEK PVG ICN BKK IST LAX ORD YYZ GRU EZE BRU BCN',
   norm: s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   async load() {
     const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f); return r.json(); };
-    const [a, l, w, g] = await Promise.all([get('airports.json'), get('airlines.json'), get('world.json'), get('logos.json').catch(() => ({}))]); this.logos = g;
+    const [a, l, w, g, p] = await Promise.all([get('airports.json'), get('airlines.json'), get('world.json'), get('logos.json').catch(() => ({})), get('pays.json')]); this.logos = g; this.land = p; this.shapes = topojson.feature(w, w.objects.countries).features.filter(f => f.id !== '010');
     let cn; try { cn = new Intl.DisplayNames('fr', {type: 'region'}); } catch {}
+    this.country = cc => cn?.of(cc) || cc;
     this.airports = a.map(([code, name, city, cc, lat, lon, tz, rank]) => {
       const c = this.fr[code] || city, country = cn?.of(cc) || cc;
       return {code, name, city: c, cc, country, lat, lon, tz, rank, key: this.norm([code, c, city, name, country].join(' '))};

@@ -20,3 +20,5 @@ Aéroports : OurAirports (domaine public). Compagnies : OpenFlights (ODbL). Cart
 ## Logos
 
 `logos.json` contient les logos des compagnies aériennes, issus de [Soaring Symbols](https://github.com/soaring-symbols/soaring-symbols). Ils appartiennent à leurs compagnies respectives, ne sont couverts par aucune licence de ce dépôt et servent uniquement à identifier les vols. Aucun lien ni partenariat avec ces compagnies.
+
+`pays.json` vient de [world-countries](https://github.com/mledoze/countries) (licence ODbL).
