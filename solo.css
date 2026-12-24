@@ -1,0 +1,9 @@
+@font-face{font-family:Inter;font-weight:400;src:url(fonts/inter-400.woff2)}@font-face{font-family:Inter;font-weight:500;src:url(fonts/inter-500.woff2)}@font-face{font-family:Inter;font-weight:600;src:url(fonts/inter-600.woff2)}@font-face{font-family:Inter;font-weight:700;src:url(fonts/inter-700.woff2)}
+@font-face{font-family:"Inter Tight";font-weight:600;src:url(fonts/inter-tight-600.woff2)}@font-face{font-family:"Inter Tight";font-weight:700;src:url(fonts/inter-tight-700.woff2)}@font-face{font-family:"Inter Tight";font-weight:800;src:url(fonts/inter-tight-800.woff2)}
+@font-face{font-family:"B612 Mono";font-weight:400;src:url(fonts/b612-mono-400.woff2)}
+html{background:#000;-webkit-text-size-adjust:100%}body{-webkit-tap-highlight-color:transparent}
+@media(display-mode:standalone){html,body{height:100vh}button,nav,header{-webkit-user-select:none;user-select:none}}
+header{padding-top:calc(14px + env(safe-area-inset-top,0px))}
+#app{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+@media(min-width:860px){#side{padding-top:env(safe-area-inset-top,0px)}}
+@media(max-width:859px){#app.typing{grid-template-rows:calc(18% + env(safe-area-inset-top,0px)) minmax(0,1fr)}#toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}

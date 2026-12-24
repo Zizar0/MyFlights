@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Mes vols</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Mes vols sur un globe, avec passeport de voyage et cartes à partager.">
+<meta name="theme-color" content="#000000"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Mes vols"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/180.png"><link rel="icon" type="image/png" href="icons/192.png">
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="solo.css"></head>
+<body>
+<div id="app">
+  <section id="map" aria-label="Globe des vols">
+    <canvas id="globe" role="img" aria-label="Globe terrestre avec les trajets"></canvas>
+    <header><h1>Mes vols</h1></header>
+    <div id="zoom"><button data-z="1.5" aria-label="Zoomer">+</button><button data-z=".667" aria-label="Dézoomer">−</button><button data-z="0" aria-label="Recadrer">Recadrer</button></div>
+  </section>
+  <section id="side">
+    <div id="notice" role="status"></div>
+    <main id="panel" tabindex="-1"><p class="soft pad">Chargement de tes vols…</p></main>
+    <nav aria-label="Navigation"><a href="#vols">Vols</a><a href="#ajouter" class="add">Ajouter</a><a href="#passeport">Passeport</a></nav>
+  </section>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson.min.js"></script>
+<script src="solo.js"></script><script src="core.js"></script><script src="card.js"></script><script src="globe.js"></script><script src="app.js"></script>
+</body></html>
