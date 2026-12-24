@@ -9,17 +9,19 @@
 <div id="app">
   <section id="map" aria-label="Globe des vols">
     <canvas id="globe" role="img" aria-label="Globe terrestre avec les trajets"></canvas>
-    <header><h1>Mes vols</h1></header>
+    <header></header>
     <div id="zoom"><button data-z="1.5" aria-label="Zoomer">+</button><button data-z=".667" aria-label="Dézoomer">−</button><button data-z="0" aria-label="Recadrer">Recadrer</button></div>
   </section>
   <section id="side">
+    <button id="grab" data-act="grab" aria-label="Agrandir ou réduire la liste"></button>
     <div id="notice" role="status"></div>
+    <div id="bar"><div class="barrow"><h1>Mes vols</h1></div></div>
     <main id="panel" tabindex="-1"><p class="soft pad">Chargement de tes vols…</p></main>
-    <nav aria-label="Navigation"><a href="#vols">Vols</a><a href="#ajouter" class="add">Ajouter</a><a href="#passeport">Passeport</a></nav>
+    <nav aria-label="Navigation"><div class="glass"><a href="#vols"><span data-i="plane"></span>Vols</a><a href="#passeport"><span data-i="pass"></span>Passeport</a></div><a href="#ajouter" class="glass add" aria-label="Ajouter un vol"><span data-i="plus"></span></a></nav>
   </section>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="lib/d3.min.js"></script>
 <script src="lib/topojson.min.js"></script>
-<script src="solo.js"></script><script src="core.js"></script><script src="card.js"></script><script src="globe.js"></script><script src="app.js"></script>
+<script src="solo.js"></script><script src="core.js"></script><script src="art.js"></script><script src="card.js"></script><script src="globe.js"></script><script src="app.js"></script>
 </body></html>

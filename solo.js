@@ -28,7 +28,7 @@
     const icao = await (await fetch('icao.json')).json(), at = s => s.slice(0, 16);
     return rows.map(r => {
       const f = {num: (icao[r.Airline] || r.Airline) + r.Flight, from: r.From, to: r['Diverted To'] || r.To, dep: at(r['Gate Departure (Scheduled)'] || r['Take off (Scheduled)'] || r.Date + 'T00:00'), arr: at(r['Gate Arrival (Scheduled)'] || r['Landing (Scheduled)']),
-        depNew: at(r['Gate Departure (Actual)']), arrNew: at(r['Gate Arrival (Actual)']), termD: r['Dep Terminal'], gate: r['Dep Gate'], termA: r['Arr Terminal'], gateA: r['Arr Gate'], ac: r['Aircraft Type Name'], ref: r.PNR, seat: r.Seat, cls: r['Cabin Class'], notes: r.Notes};
+        depNew: at(r['Gate Departure (Actual)']), arrNew: at(r['Gate Arrival (Actual)']), termD: r['Dep Terminal'], gate: r['Dep Gate'], termA: r['Arr Terminal'], gateA: r['Arr Gate'], ac: r['Aircraft Type Name'], ref: r.PNR, seat: r.Seat, cls: r['Cabin Class'], reg: r['Tail Number'], why: r['Flight Reason'], notes: r.Notes};
       if (f.depNew === f.dep) f.depNew = ''; if (f.arrNew === f.arr) f.arrNew = ''; if (f.dep.endsWith('T00:00') && !f.arr) f.notime = '1'; if (r.Canceled === 'true') f.status = 'cancelled'; return f;
     });
   }};

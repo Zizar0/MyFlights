@@ -16,7 +16,7 @@ const Globe = (() => {
   function draw() {
     raf = 0; if (!W || !low) return;
     const k = devicePixelRatio || 1; cx.setTransform(k, 0, 0, k, 0, 0); cx.clearRect(0, 0, W, H);
-    const R = Math.min(W, H) * .43 * zoom; pr.translate([W / 2, H / 2 + (W > 700 ? 0 : 8)]).scale(R).rotate(rot);
+    const sky = H < 230, R = sky ? W * .8 : Math.min(W, H) * .43 * zoom; pr.translate([W / 2, sky ? R + 34 : H / 2 + (W > 700 ? 0 : -8)]).scale(R).rotate(rot);
     const [X, Y] = pr.translate(), fill = (g, c) => { cx.beginPath(); path(g); cx.fillStyle = c; cx.fill(); };
     const halo = cx.createRadialGradient(X, Y, R * .96, X, Y, R * 1.12); halo.addColorStop(0, '#2f7bffaa'); halo.addColorStop(1, '#2f7bff00');
     cx.fillStyle = halo; cx.beginPath(); cx.arc(X, Y, R * 1.12, 0, 7); cx.fill();
@@ -32,7 +32,7 @@ const Globe = (() => {
       if (on || !focus) { dots.set(v.from, A); dots.set(v.to, B); }
     }
     const boxes = []; cx.font = '800 14px "Inter Tight", Inter, sans-serif'; cx.textBaseline = 'middle';
-    for (const [code, p] of dots) {
+    for (const [code, p] of sky ? [] : dots) {
       if (!front(p)) continue; const [x, y] = pr(p);
       cx.beginPath(); cx.arc(x, y, focus ? 5 : 3.5, 0, 7); cx.fillStyle = C.ink; cx.fill();
       const w = cx.measureText(code).width, flip = focus && code === (focus.a.lon < focus.b.lon ? focus.from : focus.to), bx = flip ? x - w - 11 : x + 11;

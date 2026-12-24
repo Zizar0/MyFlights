@@ -6,4 +6,4 @@ html{background:#000;-webkit-text-size-adjust:100%}body{-webkit-tap-highlight-co
 header{padding-top:calc(14px + env(safe-area-inset-top,0px))}
 #app{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 @media(min-width:860px){#side{padding-top:env(safe-area-inset-top,0px)}}
-@media(max-width:859px){#app.typing{grid-template-rows:calc(18% + env(safe-area-inset-top,0px)) minmax(0,1fr)}#toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:859px){#app.typing,#app.tall{grid-template-rows:calc(66px + env(safe-area-inset-top,20px)) minmax(0,1fr)}}

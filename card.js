@@ -15,7 +15,15 @@ const Card = {
     rose: {name: 'Rose', bg: '#ff3d9a', land: '#ff69b3', ink: '#000000', soft: '#3a0620', big: '#000000', line: '#000000', swatch: '#ff3d9a'}
   },
   world: null,
-  async draw(cv, {list, stats, name, label, size, look}) {
+  // Image carrée pour partager une seule statistique
+  async stat(cv, {bg, ink, kick, big, line, foot, art}) {
+    await Promise.all(['800 40px "Inter Tight"', '600 40px "Inter Tight"'].map(f => document.fonts.load(f).catch(() => {}))); const c = cv.getContext('2d'); cv.width = cv.height = 1200;
+    const g = c.createLinearGradient(0, 0, 1200, 1200); g.addColorStop(0, bg[0]); g.addColorStop(1, bg[1]); c.fillStyle = g; c.fillRect(0, 0, 1200, 1200); c.fillStyle = ink;
+    const t = (s, y, px, w) => { do c.font = `${w} ${px}px "Inter Tight",Inter,Arial,sans-serif`; while (c.measureText(s).width > 1040 && (px -= 4) > 20); c.fillText(s, 80, y); };
+    t(kick, 150, 56, 600); t(big, art ? 340 : 560, art ? 190 : 300, 800); t(line, art ? 420 : 660, 50, 600); t(foot, 1110, 40, 600);
+    if (art) { const i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(art); await i.decode(); const h = 1060 * i.height / i.width; c.drawImage(i, 70, 740 - h / 2, 1060, h); }
+  },
+  async draw(cv, {list, stats, name, label, size, look, unit}) {
     await Promise.all(['800 40px "Inter Tight"', '600 40px "Inter Tight"', '400 40px "B612 Mono"'].map(f => document.fonts.load(f).catch(() => {})));
     const [W, H] = this.sizes[size], L = this.looks[look], c = cv.getContext('2d'), wide = size === 'carte', p = 72, nf = n => Math.round(n).toLocaleString('fr-FR');
     cv.width = W; cv.height = H; c.fillStyle = L.bg; c.fillRect(0, 0, W, H); c.textBaseline = 'alphabetic';
@@ -44,10 +52,10 @@ const Card = {
     if (who) txt(who, p, 200, 84, {w: 800, max: wide ? W * .5 : W - 2 * p});
     const S = [[stats.n, stats.n > 1 ? 'vols' : 'vol'], [stats.cc.length, 'pays'], [stats.ap.length, 'aéroports'], [stats.al.length, stats.al.length > 1 ? 'compagnies' : 'compagnie'], [nf(h) + ' h', 'en l’air']];
     const tour = `${(stats.km / 40075).toLocaleString('fr-FR', {maximumFractionDigits: 1})} fois le tour de la Terre`;
-    const km = (y, px, max) => { const s = nf(stats.km); txt(s, p - 6, y, px, {w: 800, c: L.big, max}); txt('kilomètres, ' + tour, p, y + 58, 34, {c: L.soft, max: Math.max(max, 560)}); };
+    const km = (y, px, max) => { const s = nf(stats.km * unit[0]); txt(s, p - 6, y, px, {w: 800, c: L.big, max}); txt(unit[2] + ', ' + tour, p, y + 58, 34, {c: L.soft, max: Math.max(max, 560)}); };
     const row = (items, y, px) => { const w = (W - 2 * p) / items.length; items.forEach(([n, l], i) => { txt(String(n), p + i * w, y, px, {w: 800, max: w - 16}); txt(l, p + i * w, y + 46, 32, {c: L.soft, max: w - 16}); }); };
     if (wide) { km(480, 190, W * .42); row(S, 760, 92); } else if (size === 'carre') { km(990, 230, W - 2 * p); row(S, 1190, 88); } else { km(1290, 260, W - 2 * p); row(S.slice(0, 3), 1500, 110); row(S.slice(3), 1670, 110); }
-    const z = s => Core.norm(s).toUpperCase().replace(/[^A-Z0-9]+/g, '<'), mrz = (`VOL<${z(who || 'voyageur')}<<${stats.n}VOLS<${Math.round(stats.km)}KM<${stats.ap.slice(0, 3).map(a => a[0]).join('<')}` + '<'.repeat(60)).slice(0, mrzN);
+    const z = s => Core.norm(s).toUpperCase().replace(/[^A-Z0-9]+/g, '<'), mrz = (`VOL<${z(who || 'voyageur')}<<${stats.n}VOLS<${Math.round(stats.km * unit[0])}${unit[1].toUpperCase()}<${stats.ap.slice(0, 3).map(a => a[0]).join('<')}` + '<'.repeat(60)).slice(0, mrzN);
     c.font = '400 40px "B612 Mono",monospace'; txt(mrz, p, foot, 40 * (W - 2 * p) / c.measureText(mrz).width, {mono: true, w: 400});
   }
 };

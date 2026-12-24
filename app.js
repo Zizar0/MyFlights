@@ -1,13 +1,19 @@
 {
 const $ = s => document.querySelector(s), panel = $('#panel');
+for (const x of document.querySelectorAll('[data-i]')) x.innerHTML = Icon[x.dataset.i];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const H = 36e5, DAY = 864e5, nf = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 0});
 const SOLO = !!window.SOLO; // version installée sur le téléphone, sans Claude
-const S = {flights: [], view: 'vols', sel: null, draft: null, mode: 'main', text: '', found: null, year: 'all', card: false, look: {size: 'carte', look: 'nuit', name: ''}, demo: false, loaded: false, saved: null, span: '1y'};
+const S = {stat: null, sort: 'date', desc: true, q: '', dense: false, open: '', unit: 'km', tall: false, flights: [], view: 'vols', sel: null, draft: null, mode: 'main', text: '', found: null, year: 'all', card: false, look: {size: 'carte', look: 'nuit', name: ''}, demo: false, loaded: false, saved: null, span: '1y'};
 let dl = null, store = null, sample = null, mcp = null, canSearch = false, ready = false, busyJob = '', web = {}, lastSig = '';
-const FIELDS = ['num', 'from', 'to', 'dep', 'arr', 'depNew', 'arrNew', 'seat', 'cls', 'ref', 'termD', 'gate', 'termA', 'belt', 'ac', 'notes', 'status', 'gateA', 'notime'];
+const FIELDS = ['num', 'from', 'to', 'dep', 'arr', 'depNew', 'arrNew', 'seat', 'cls', 'ref', 'termD', 'gate', 'termA', 'belt', 'ac', 'notes', 'status', 'gateA', 'notime', 'reg', 'why'];
 
 /* ---------- formats ---------- */
+const UNIT = {km: [1, 'km', 'kilomètres'], mi: [.621371, 'mi', 'miles'], nm: [.539957, 'NM', 'milles nautiques']};
+const dist = km => `${nf.format(km * UNIT[S.unit][0])} ${UNIT[S.unit][1]}`;
+const pretty2 = n => `${n.slice(0, 2)} ${n.slice(2)}`;
+const pl = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const keepPref = () => { try { localStorage.setItem('reglages', JSON.stringify({unit: S.unit, dense: S.dense})); } catch {} };
 const hm = (ms, tz) => Core.local(ms, tz).slice(11);
 const date = (ms, tz, o = {weekday: 'long', day: 'numeric', month: 'long'}) => new Intl.DateTimeFormat('fr-FR', {...o, timeZone: tz}).format(ms);
 const span = ms => { let m = Math.max(0, Math.round(ms / 6e4)); const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); m %= 60;
@@ -59,21 +65,34 @@ async function connect() {
     if (list.length) S.loaded = true; notice(); if (!S.demo && S.view !== 'ajouter') lightUp();
   }, () => { clearTimeout(slow); store = null; S.saved = 'off'; S.loaded = true; notice(); render(); });
 }
-const lightUp = () => { if (S.card && document.activeElement?.id === 'f-name') return; if (S.view !== 'ajouter') render(true); else tools(); };
+const lightUp = () => { if (document.activeElement?.matches('#panel input,#panel select')) return; if (S.view !== 'ajouter') render(true); else tools(); };
 
 /* ---------- navigation ---------- */
 function go(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
 function route() {
-  const h = location.hash.slice(1), v = ['vols', 'ajouter', 'passeport'].includes(h) ? h : 'vols';
-  if (v !== S.view) { S.view = v; if (v !== 'vols') S.sel = null; S.card = false; if (v !== 'ajouter') { S.draft = null; S.found = null; } }
+  const h = location.hash.slice(1), v = ['vols', 'ajouter', 'passeport', 'reglages'].includes(h) ? h : 'vols';
+  if (v !== S.view) { S.view = v; if (v !== 'vols') S.sel = null; S.card = false; S.stat = null; S.q = ''; S.tall = false; if (v !== 'ajouter') { S.mode = 'main'; S.draft = null; S.found = null; } }
   render(true); panel.scrollTop = 0;
 }
 addEventListener('hashchange', route);
+document.addEventListener('click', e => { if (e.target.closest('[data-past]')) setTimeout(() => $('#passes')?.scrollIntoView(), 60); if (e.target.closest('nav a')) { S.from = null; if (e.target.closest('nav a').hash === location.hash) { S.sel = S.stat = null; S.card = false; render(true); panel.scrollTop = 0; } } });
+const years = () => [...new Set(flown().map(yr))].sort().reverse();
+const STATS = {vols: 'Statistiques', retards: 'Retards', avions: 'Avions', bilan: 'Bilan'};
+function bar() {
+  const b = (act, icon, l) => `<button class="round" data-act="${act}" aria-label="${l}">${icon}</button>`, n = S.look.name.trim(), me = `<button class="round me" data-act="settings" aria-label="Réglages">${n ? esc([...n][0].toUpperCase()) : Icon.user}</button>`;
+  let t = 'Mes vols', l = '', r = me, tabs = false;
+  if (S.view === 'ajouter') { t = S.found ? 'Vols trouvés' : S.draft?.id ? 'Modifier le vol' : 'Ajouter un vol'; r = b('cancel', Icon.close, 'Fermer'); }
+  else if (S.view === 'reglages') { t = 'Réglages'; r = b('leave', Icon.close, 'Fermer'); }
+  else if (S.view === 'passeport') { const some = flown().length; if (S.card) { t = 'Ma carte'; l = b('card-off', Icon.back, 'Retour'); } else if (S.stat) { t = S.stat === 'bilan' ? `Bilan ${S.year === 'all' ? years()[0] : S.year}` : STATS[S.stat]; l = b('stat-off', Icon.back, 'Retour'); tabs = S.stat !== 'bilan'; } else { t = 'Passeport'; tabs = some; r = (some ? b('card', Icon.share, 'Créer ma carte') : '') + me; } }
+  else if (S.sel && get(S.sel)) { t = pretty2(get(S.sel).num); l = b('back', Icon.back, 'Tous les vols'); }
+  if (S.year !== 'all' && !years().includes(S.year)) S.year = 'all';
+  $('#bar').innerHTML = `<div class="barrow">${l}<h1>${esc(t)}</h1><span class="btns">${r}</span></div>${tabs ? `<div class="tabs">${['all', ...years()].map(y => `<button data-year="${y}" aria-pressed="${y === S.year}">${y === 'all' ? 'Toujours' : y}</button>`).join('')}</div>` : ''}`;
+}
 function render(force) {
-  if (!ready) return;
-  $('#app').classList.toggle('typing', S.view === 'ajouter' || (S.view === 'passeport' && S.card));
-  if (S.view === 'ajouter') { if (force) form(); }
-  else { const top = panel.scrollTop; panel.innerHTML = S.view === 'passeport' ? passport() : S.sel && get(S.sel) ? detail(get(S.sel)) : list(); panel.scrollTop = top; }
+  if (!ready) return; const app = $('#app').classList;
+  app.toggle('typing', S.view !== 'vols'); app.toggle('tall', S.tall && S.view === 'vols');
+  if (S.view === 'ajouter') { if (force) { form(); bar(); } }
+  else { const top = panel.scrollTop; bar(); panel.innerHTML = S.view === 'reglages' ? settings() : S.view === 'passeport' ? passport() : S.sel && get(S.sel) ? detail(get(S.sel)) : list(); panel.scrollTop = top; }
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + S.view);
   map();
 }
@@ -92,10 +111,10 @@ const clock = (t, s, tz, v) => v?.notime ? '–' : Math.abs(t - s) >= 6e4 ? `<s>
 const tile = v => { const c = Tint.of(v.num); return `<span class="tile" style="--c:${c};--i:${Tint.ink(c)}" aria-hidden="true">${esc(v.num.slice(0, 2))}</span>`; };
 function card(v, now, tag = 'button') {
   const [k, c] = head(v, now), p = Core.phase(v, now), pc = p === 'air' ? (now - v.d) / (v.r - v.d) * 100 : p === 'past' ? 100 : 0;
-  return `<${tag} class="hero" ${tag === 'button' ? `data-open="${esc(v.id)}"` : ''}><div class="top">${tile(v)}<span><b>${esc(v.num)} ${esc(Core.airline(v.num))}</b><span class="soft small">${esc(date(v.d, v.a.tz, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</span></span></div>
+  return `<${tag} class="hero" ${tag === 'button' ? `data-open="${esc(v.id)}"` : ''}><div class="top">${tile(v)}<span><b>${esc(pretty2(v.num))} ${esc(Core.airline(v.num))}</b><span class="soft small">${esc(date(v.d, v.a.tz, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</span></span></div>
   <div class="state ${p === 'off' ? 'bad' : p === 'past' ? 'soft' : v.late > 15 ? 'late' : 'ok'}">${k}</div><div class="count" data-c="${esc(v.id)}">${c}</div>
   <div class="ends"><div><div class="code">${v.from}</div><div class="time">${clock(v.d, v.sd, v.a.tz, v)}</div></div>
-  <div class="mid"><span>${span(v.dur)}</span><div class="bar"><i style="width:${pc}%"></i>${p === 'air' ? `<svg viewBox="0 0 24 24" style="left:${pc}%;transform:rotate(90deg)" aria-hidden="true"><path d="${PLANE}"/></svg>` : ''}</div><span>${nf.format(v.km)} km</span></div>
+  <div class="mid"><span>${span(v.dur)}</span><div class="bar"><i style="width:${pc}%"></i>${p === 'air' ? `<svg viewBox="0 0 24 24" style="left:${pc}%;transform:rotate(90deg)" aria-hidden="true"><path d="${PLANE}"/></svg>` : ''}</div><span>${dist(v.km)}</span></div>
   <div><div class="code">${v.to}</div><div class="time">${v.guess && !v.notime ? '≈ ' : ''}${clock(v.r, v.sa, v.b.tz, v)}${v.notime ? '' : plus(v)}</div></div></div>
   <div class="row between small soft" style="margin-top:4px"><span>${esc(v.a.city)}</span><span>${esc(v.b.city)}</span></div></${tag}>`;
 }
@@ -106,7 +125,8 @@ function mark(v) {
   return v.lateA < 15 ? '<span class="ok">À l’heure</span>' : `<span class="${v.lateA >= 60 ? 'bad' : 'late'}">+${span(v.lateA * 6e4)}</span>`;
 }
 function item(v) {
-  return `<li><button class="item" data-open="${esc(v.id)}">${tile(v)}<span><b>${esc(v.a.city)} – ${esc(v.b.city)}</b><span class="soft small">${esc(date(v.d, v.a.tz, {day: 'numeric', month: 'short'}))}, ${esc(v.num)}</span></span><span class="r">${v.notime ? '<span class="soft">–</span>' : hm(v.d, v.a.tz)}<br>${mark(v)}</span></button></li>`;
+  if (S.dense) return `<li><button class="item dense" data-open="${esc(v.id)}"><span class="mono">${esc(pretty2(v.num))}</span><span>${v.from} → ${v.to}</span><span class="r soft">${esc(date(v.d, v.a.tz, {day: 'numeric', month: 'short', year: '2-digit'}))}</span></button></li>`;
+  return `<li><button class="item" data-open="${esc(v.id)}">${tile(v)}<span><span class="sub">${esc(pretty2(v.num))}<i>${v.from} → ${v.to}</i></span><b>${esc(v.a.city)} <em>à</em> ${esc(v.b.city)}</b></span><span class="r"><span class="soft">${esc(date(v.d, v.a.tz, {day: 'numeric', month: 'short', year: 'numeric'}))}</span><br>${mark(v)}</span></button></li>`;
 }
 function link(v, w) {
   const m = w && Core.connection(v, w); if (m == null) return '';
@@ -119,18 +139,18 @@ function list() {
   <div class="row" style="margin:20px 0"><a class="btn go" href="#ajouter">Ajouter un vol</a>${mcp && sample ? '<button data-act="gmail">Chercher dans Gmail</button>' : SOLO ? '<button data-act="file">Importer mes vols</button>' : ''}</div><button class="flat" data-act="demo">Voir avec des vols d’exemple</button>`;
   let h = ''; const first = up.find(v => !v.off) || up[0], rest = up.filter(v => v !== first);
   if (first) h += card(first, now) + (rest.length ? `<h3>Ensuite</h3><ul>${link(first, rest[0])}${rest.map((v, i) => item(v) + link(v, rest[i + 1])).join('')}</ul>` : '');
-  else h += `<h2>Aucun vol prévu</h2><p class="soft">Ton prochain départ s’affichera ici.</p>`;
-  let y; if (past.length) h += past.map(v => { const n = date(v.d, v.a.tz, {year: 'numeric'}), t = n !== y ? `${y ? '</ul>' : ''}<h3>Vols passés, ${n}</h3><ul>` : ''; y = n; return t + item(v); }).join('') + '</ul>';
+  else h += `<div class="empty">${Icon.plane}<div><b>Aucun vol prévu</b><p class="soft">Touche + pour ajouter ton prochain départ.</p></div></div>`;
+  if (past.length) h += `<div class="ghead"><h3>Derniers vols</h3><a href="#passeport" data-past>Tous les vols (${past.length})</a></div><ul>${past.slice(0, 5).map(item).join('')}</ul>`;
   return h;
 }
 
 /* ---------- détail ---------- */
 function detail(v) {
   const now = Date.now(), p = Core.phase(v, now), tzd = (Core.offset(v.r, v.b.tz) - Core.offset(v.r, v.a.tz)) / H, far = v.a.cc !== v.b.cc && v.km > 3000;
-  const facts = [['Terminal', v.termD], ['Porte', v.gate], ['Siège', v.seat], ['Classe', v.cls], ['Réservation', v.ref], ['Terminal d’arrivée', v.termA], ['Porte d’arrivée', v.gateA], ['Tapis bagages', v.belt], ['Avion', v.ac], [v.guess ? 'Durée estimée' : 'Durée', span(v.dur)], ['Décalage', tzd ? `${tzd > 0 ? '+' : '−'}${String(Math.abs(tzd)).replace('.', ',')} h` : 'aucun']].filter(x => x[1]);
+  const facts = [['Terminal', v.termD], ['Porte', v.gate], ['Siège', v.seat], ['Classe', v.cls], ['Réservation', v.ref], ['Terminal d’arrivée', v.termA], ['Porte d’arrivée', v.gateA], ['Tapis bagages', v.belt], ['Avion', v.ac], ['Immatriculation', v.reg], ['Motif', v.why], [v.guess ? 'Durée estimée' : 'Durée', span(v.dur)], ['Décalage', tzd ? `${tzd > 0 ? '+' : '−'}${String(Math.abs(tzd)).replace('.', ',')} h` : 'aucun']].filter(x => x[1]);
   const steps = [[v.d - (far ? 3 : 2) * H, 'Être à l’aéroport', 'Marge conseillée', v.a.tz], [v.d - (far ? 60 : 40) * 6e4, 'Embarquement', 'Heure habituelle, vérifie ta carte', v.a.tz], [v.d, `Départ de ${v.a.city}`, v.a.name, v.a.tz], [v.r, `Arrivée à ${v.b.city}`, v.b.name + (tzd ? `. Chez toi au départ, il sera ${hm(v.r, v.a.tz)}` : ''), v.b.tz]];
   const w = web[v.id], old = v.web, next = views().find(x => x.d > v.d && Core.connection(v, x) != null);
-  return `<button class="flat" data-act="back" style="padding:0;margin:-8px 0 6px">Tous les vols</button>${card(v, now, 'div')}
+  return `${card(v, now, 'div')}
   ${p === 'air' ? '<p class="soft small" style="margin-top:8px">Position estimée d’après les horaires, pas un signal radar.</p>' : ''}
   <dl class="facts">${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>
   ${next ? `<ul style="margin:18px 0 0 -58px">${link(v, next)}</ul>` : ''}
@@ -140,7 +160,7 @@ function detail(v) {
   <div class="small soft">Vérifié ${date(old.at, undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}. Le web peut avoir du retard sur l’aéroport.</div>${old.patch && Object.keys(old.patch).length ? `<div class="small">${Object.entries(old.patch).map(([k, x]) => `${LABEL[k]} : <b>${esc(k.endsWith('New') ? x.replace('T', ' ') : k === 'status' ? 'annulé' : x)}</b>`).join('<br>')}</div><button data-act="apply">Appliquer à mon vol</button>` : ''}</div>` : ''}
   ${v.notime ? '<p class="soft small" style="margin-top:14px">Heure de départ inconnue. Ajoute-la avec Modifier si tu la retrouves.</p>' : v.off ? '' : `<h3>Déroulé</h3><ol class="steps">${steps.map(([t, a, b, tz]) => `<li class="${now >= t ? 'done' : ''}"><time>${hm(t, tz)}</time><div>${esc(a)}<div class="soft small">${esc(b)}</div></div></li>`).join('')}</ol>`}
   ${v.notes ? `<h3>Notes</h3><p class="notes">${esc(v.notes)}</p>` : ''}
-  <div class="row" style="margin-top:22px"><button data-act="edit">Modifier</button><button data-act="copy">Copier pour un proche</button><button class="flat" data-act="del">Supprimer</button></div>`;
+  <div class="row" style="margin-top:22px"><button data-act="edit">Modifier</button>${dl && !v.off && !v.notime ? '<button data-act="ics-one">Ajouter au calendrier</button>' : ''}<button data-act="copy">Copier pour un proche</button><button class="flat" data-act="del">Supprimer</button></div>`;
 }
 const LABEL = {depNew: 'Nouveau départ', arrNew: 'Nouvelle arrivée', termD: 'Terminal', gate: 'Porte', termA: 'Terminal d’arrivée', belt: 'Tapis bagages', status: 'Statut', ac: 'Avion'};
 
@@ -148,25 +168,105 @@ const LABEL = {depNew: 'Nouveau départ', arrNew: 'Nouvelle arrivée', termD: 'T
 const flown = () => { const now = Date.now(); return views().filter(v => !v.off && v.r < now); };
 const yr = v => Core.local(v.d, v.a.tz).slice(0, 4);
 const done = () => flown().filter(v => S.year === 'all' || yr(v) === S.year);
-function passport() {
-  const all = flown(), years = [...new Set(all.map(yr))].sort().reverse(); if (S.year !== 'all' && !years.includes(S.year)) S.year = 'all';
-  if (!all.length) return '<h2>Passeport</h2><p class="soft">Tes kilomètres, pays et aéroports apparaîtront après ton premier atterrissage. Tu peux aussi ajouter tes anciens vols.</p><a class="btn go" style="margin-top:18px" href="#ajouter">Ajouter un vol passé</a>';
-  if (S.card) return studio(years);
-  const s = Core.stats(done()), hue = ['#00c8ff', '#ffe600', '#2bf07f', '#ff5fd2', '#ff7a00', '#ff4a5a'], rank = (t, r) => r.length ? `<h3>${t}</h3><ul class="rank">${r.slice(0, 5).map(([k, n], i) => `<li style="--c:${hue[i]}"><span>${esc(k)}</span><div class="bar"><i style="width:${n / r[0][1] * 100}%"></i></div><span>${n}</span></li>`).join('')}</ul>` : '';
-  const one = (t, v) => `<h3>${t}</h3><ul>${item(v)}</ul>`;
-  return `<h2>Passeport</h2><div class="seg">${['all', ...years].map(y => `<button data-year="${y}" aria-pressed="${y === S.year}">${y === 'all' ? 'Toujours' : y}</button>`).join('')}</div>
-  <div class="big">${nf.format(s.km)} <small>km</small></div><p class="soft">soit ${(s.km / 40075).toLocaleString('fr-FR', {maximumFractionDigits: 1})} fois le tour de la Terre</p>
-  <button class="go" data-act="card" style="margin-top:16px;width:100%">Créer ma carte</button>
-  <dl class="stats">${[['vols', s.n], ['en l’air', s.ms > 10 * H ? nf.format(s.ms / H) + ' h' : span(s.ms)], ['pays', s.cc.length], ['aéroports', s.ap.length], ['compagnies', s.al.length], ['trajets', s.rt.length]].map(([k, x], i) => `<div style="--c:${hue[i]}"><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
-  ${rank('Aéroports', s.ap.map(([c, n]) => [`${c} ${Core.byCode[c].city}`, n]))}${rank('Compagnies', s.al)}${rank('Pays', s.cc)}${rank('Trajets', s.rt)}${rank('Avions', s.ac)}${one('Le plus long', s.long)}${s.n > 1 ? one('Le plus court', s.short) : ''}`;
+const HUE = ['#00c8ff', '#ffe600', '#2bf07f', '#ff5fd2', '#ff7a00', '#ff4a5a'];
+const rank = (t, r, fmt = x => x, max = 6) => r.length ? `<h3>${t}</h3><ul class="rank">${r.slice(0, max).map(([k, n], i) => `<li style="--c:${HUE[i % 6]}"><span>${esc(k)}</span><div class="bar"><i style="width:${n / Math.max(...r.map(x => x[1]), 1e-9) * 100}%"></i></div><span>${esc(fmt(n))}</span></li>`).join('')}</ul>` : '';
+const turns = km => (km / 40075).toLocaleString('fr-FR', {maximumFractionDigits: 1});
+const long = ms => ms > DAY ? `${Math.floor(ms / DAY)} j ${Math.floor(ms % DAY / H)} h` : span(ms);
+const short = ac => ac.replace(/^(Airbus|Boeing|Embraer|Bombardier)\s+/, '');
+// Retards à l'arrivée, seulement pour les vols dont l'heure réelle est connue
+function delays(l) {
+  const k = l.filter(v => !v.notime && (v.depNew || v.arrNew)), late = k.filter(v => v.lateA > 0).sort((a, b) => b.lateA - a.lateA), min = d3.sum(late, v => v.lateA);
+  return {known: k, late, min, avg: late.length ? min / late.length : 0, ok: k.filter(v => v.lateA < 15).length, early: -d3.sum(k.filter(v => v.lateA < 0), v => v.lateA)};
 }
+const go2 = (k, l) => `<button class="more" data-stat="${k}">${l}${Icon.next}</button>`;
+const shareB = k => `<button class="shr" data-share="${k}" aria-label="Partager">${Icon.share}</button>`;
+function passport() {
+  const all = flown(); if (!all.length) return `<p class="soft">Tes kilomètres, pays et retards apparaîtront après ton premier atterrissage. Tu peux aussi ajouter tes anciens vols.</p><a class="btn go" style="margin-top:18px" href="#ajouter">Ajouter un vol passé</a>`;
+  if (S.card) return studio(years()); const l = done(), s = Core.stats(l);
+  if (S.stat) return PAGES[S.stat](l, s);
+  const d = delays(l), far = l.filter(v => v.km > 4000).length, y = S.year === 'all' ? years()[0] : S.year, ac = s.ac[0], st = (t, n, x = '') => `<div><dt>${t}</dt><dd>${n}</dd>${x ? `<p>${x}</p>` : ''}</div>`;
+  return `<button class="teaser" data-stat="bilan"><span><b>Ton passeport ${y}</b><span class="soft">Ton année en chiffres, avec quelques surprises.</span></span>${Art.book}</button>
+  <section class="pc blue">${dl ? '<button class="shr" data-act="card" aria-label="Partager">' + Icon.share + '</button>' : ''}<h2>${S.year === 'all' ? 'Passeport de toujours' : 'Passeport ' + S.year}</h2><p class="tag">Passeport, Passport, Pasaporte</p>
+    <dl class="pg">${st('Vols', s.n, far ? `${far} long-courrier${far > 1 ? 's' : ''}` : '')}${st('Distance', dist(s.km), turns(s.km) + ' fois le tour du monde')}</dl><dl class="pg three">${st('Temps de vol', long(s.ms))}${st('Aéroports', s.ap.length)}${st('Compagnies', s.al.length)}</dl>${go2('vols', 'Toutes les statistiques')}</section>
+  ${d.known.length ? `<section class="pc red">${d.late.length && dl ? shareB('retards') : ''}<div class="huge">${d.min >= 60 ? nf.format(d.min / 60) : d.min}</div><h2>${d.min >= 60 ? (Math.round(d.min / 60) > 1 ? 'heures perdues' : 'heure perdue') : 'minutes perdues'} en retards</h2><p>${d.late.length ? `${pl(d.late.length, 'vol')} en retard, ${span(d.avg * 6e4)} en moyenne` : 'Aucun retard, bravo'}</p>${go2('retards', 'Tous les retards')}</section>` : ''}
+  ${ac ? `<section class="pc sky">${dl ? shareB('avions') : ''}<h2>Avion le plus pris</h2><div class="model">${esc(short(ac[0]))}</div><p>${pl(ac[1], 'vol')}</p>${Art.jet(ac[0])}${go2('avions', 'Tous les avions')}</section>` : ''}
+  <div class="ghead" id="passes"><h2>Vols passés</h2><div class="two"><button data-dense="0" aria-pressed="${!S.dense}" aria-label="Liste détaillée">${Icon.one}</button><button data-dense="1" aria-pressed="${S.dense}" aria-label="Liste compacte">${Icon.many}</button></div></div>
+  <label class="find">${Icon.search}<input id="f-q" type="search" placeholder="Ville, vol, compagnie, avion" aria-label="Chercher un vol" value="${esc(S.q)}" autocomplete="off"></label>
+  <div class="tabs" id="sorts">${sorts()}</div><div id="past">${past()}</div>`;
+}
+const SORT = {date: ['Date', v => yr(v)], from: ['De', v => `${v.a.city} (${v.from})`], to: ['Vers', v => `${v.b.city} (${v.to})`], al: ['Compagnie', v => Core.airline(v.num) || v.num.slice(0, 2)], ac: ['Avion', v => v.ac], reg: ['Immatriculation', v => v.reg], dur: ['Durée', null, v => v.dur, v => span(v.dur)], late: ['Retard', null, v => v.notime ? -1e9 : v.lateA], km: ['Distance', null, v => v.km], why: ['Motif', v => v.why], cls: ['Classe', v => v.cls], seat: ['Siège', v => v.seat]};
+const sorts = () => Object.entries(SORT).map(([k, x]) => `<button data-sort="${k}" aria-pressed="${k === S.sort}">${x[0]}${k === S.sort ? (S.desc ? ' ↓' : ' ↑') : ''}</button>`).join('');
+function past() {
+  const w = Core.norm(S.q).split(/\s+/).filter(Boolean), [, grp, val] = SORT[S.sort], dir = S.desc ? 1 : -1;
+  const l = done().filter(v => { const t = Core.norm([v.num, pretty2(v.num), v.a.key, v.b.key, Core.airline(v.num), v.ac, v.reg, v.seat, v.cls, v.ref, v.why, v.notes, date(v.d, v.a.tz, {day: 'numeric', month: 'long', year: 'numeric'})].join(' ')); return w.every(x => t.includes(x)); }).sort((a, b) => val ? (val(b) - val(a)) * dir : S.sort === 'date' ? (b.d - a.d) * dir : b.d - a.d);
+  if (!l.length) return `<p class="soft pad">Aucun vol ne correspond.</p>`; if (val) return `<ul>${l.map(item).join('')}</ul>`;
+  const m = new Map(); for (const v of l) { const k = grp(v) || ''; m.has(k) ? m.get(k).push(v) : m.set(k, [v]); }
+  let g = [...m]; if (S.sort !== 'date') g.sort((a, b) => !a[0] - !b[0] || (b[1].length - a[1].length) * dir || (a[0] < b[0] ? -1 : 1));
+  return g.map(([k, x]) => `<div class="ghead line"><h3>${esc(k || 'Non renseigné')}</h3><span>${pl(x.length, 'vol')}</span></div><ul>${x.map(item).join('')}</ul>`).join('');
+}
+const tiles = a => `<dl class="stats">${a.map(([k, x], i) => `<div style="--c:${HUE[i % 6]}"><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>`;
+const one = (t, v) => v ? `<h3>${t}</h3><ul>${item(v)}</ul>` : '';
+const cols = (t, names, n) => `<h3>${t}</h3><div class="cols">${names.map((x, i) => `<div><b>${n[i] || ''}</b><i style="height:${n[i] / Math.max(...n, 1) * 90}px"></i><span>${x}</span></div>`).join('')}</div>`;
+const count = (l, n, f) => { const a = Array(n).fill(0); for (const v of l) a[f(v)]++; return a; };
+const day = v => new Date(v.dep.slice(0, 10) + 'T12:00Z');
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const PAGES = {
+  vols: (l, s) => `<div class="big">${dist(s.km)}</div><p class="soft">soit ${turns(s.km)} fois le tour de la Terre, ou ${(s.km / 384400 * 100).toLocaleString('fr-FR', {maximumFractionDigits: 0})} % du trajet vers la Lune</p>
+    ${tiles([['vols', s.n], ['en l’air', long(s.ms)], ['pays', s.cc.length], ['aéroports', s.ap.length], ['compagnies', s.al.length], ['trajets', s.rt.length]])}
+    ${cols('Vols par mois', ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'], count(l, 12, v => day(v).getUTCMonth()))}${cols('Vols par jour', ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'], count(l, 7, v => (day(v).getUTCDay() + 6) % 7))}
+    ${rank('Aéroports', s.ap.map(([c, n]) => [`${c} ${Core.byCode[c].city}`, n]))}${rank('Compagnies', s.al)}${rank('Pays', s.cc)}${rank('Trajets', s.rt)}${one('Le plus long', s.long)}${s.n > 1 ? one('Le plus court', s.short) : ''}`,
+  retards(l) {
+    const d = delays(l); if (!d.known.length) return '<p class="soft">Aucune heure réelle connue sur cette période. Renseigne-la avec Modifier sur un vol.</p>';
+    const by = fn => { const m = new Map(); for (const v of d.known) { const k = fn(v), x = m.get(k) || [0, 0]; m.set(k, [x[0] + Math.max(0, v.lateA), x[1] + 1]); } return [...m].map(([k, [a, n]]) => [k, Math.round(a / n)]).sort((a, b) => b[1] - a[1]); }, min = n => n ? span(n * 6e4) : '0 min';
+    return `<div class="big">${min(d.min)}</div><p class="soft">perdues en retards à l’arrivée</p>${tiles([['à l’heure', Math.round(d.ok / d.known.length * 100) + ' %'], ['vols en retard', d.late.length], ['retard moyen', min(d.avg)], ['pire retard', min(d.late[0]?.lateA || 0)], ['gagnées en avance', min(d.early)], ['vols comptés', d.known.length]])}
+    ${d.late.length ? `<h3>Les plus en retard</h3><ul>${d.late.slice(0, 5).map(item).join('')}</ul>` : ''}${rank('Retard moyen par compagnie', by(v => Core.airline(v.num) || v.num.slice(0, 2)), min)}${rank('Retard moyen au départ de', by(v => v.a.city), min)}<p class="soft small" style="margin-top:20px">Un vol est à l’heure s’il arrive avec moins de 15 minutes de retard. Sans heure d’arrivée réelle, le retard du départ est utilisé. Les vols sans aucune heure réelle ne comptent pas.</p>`;
+  },
+  avions(l, s) {
+    if (!s.ac.length) return '<p class="soft">Aucun modèle d’avion renseigné sur cette période.</p>'; const km = new Map(), mk = new Map(); for (const v of l) if (v.ac) { km.set(v.ac, (km.get(v.ac) || 0) + v.km); const m = v.ac.split(' ')[0]; mk.set(m, (mk.get(m) || 0) + 1); } const o = m => [...m].sort((a, b) => b[1] - a[1]);
+    return `<div class="fleet">${s.ac.map(([k, n]) => `<div class="pc sky"><div class="model">${esc(short(k))}</div><p>${pl(n, 'vol')}, ${dist(km.get(k))}</p>${Art.jet(k)}</div>`).join('')}</div>${rank('Vols par modèle', s.ac, x => x, 20)}${rank('Constructeurs', o(mk))}${rank('Immatriculations', Core.stats(l.map(v => ({...v, ac: v.reg}))).ac)}`;
+  },
+  bilan() {
+    const y = S.year === 'all' ? years()[0] : S.year, all = flown(), l = all.filter(v => yr(v) === y), old = all.filter(v => yr(v) < y), s = Core.stats(l), d = delays(l), had = new Set(old.flatMap(v => [v.a.country, v.b.country])), hadA = new Set(old.flatMap(v => [v.from, v.to]));
+    const fresh = s.cc.map(x => x[0]).filter(c => !had.has(c)), nap = s.ap.map(x => x[0]).filter(c => !hadA.has(c)), mo = count(l, 12, v => day(v).getUTCMonth()), top = mo.indexOf(Math.max(...mo)), t = l.filter(v => !v.notime).sort((a, b) => a.dep.slice(11) < b.dep.slice(11) ? -1 : 1), prev = d3.sum(all.filter(v => yr(v) === String(y - 1)), v => v.km);
+    const f = [['Tu as parcouru', dist(s.km), prev ? `${s.km >= prev ? '+' : '−'}${nf.format(Math.abs(s.km / prev - 1) * 100)} % par rapport à ${y - 1}` : `${turns(s.km)} fois le tour du monde`], ['Assis dans un avion', long(s.ms), pl(s.n, 'vol')], old.length && fresh.length ? [fresh.length > 1 ? 'Nouveaux pays' : 'Nouveau pays', fresh.length, fresh.slice(0, 6).join(', ')] : ['Pays', s.cc.length, s.cc.slice(0, 6).map(x => x[0]).join(', ')], ['Ton mois le plus chargé', MOIS[top], pl(mo[top], 'vol')], ['Ton aéroport', s.ap[0][0], `${Core.byCode[s.ap[0][0]].city}, ${s.ap[0][1]} passages`], ['Ton plus long vol', dist(s.long.km), `${s.long.a.city} à ${s.long.b.city}, ${span(s.long.dur)}`]];
+    if (t[0]) f.push(['Le départ le plus matinal', t[0].dep.slice(11), `${t[0].a.city} à ${t[0].b.city}`]); if (d.late[0]) f.push(['Le pire retard', span(d.late[0].lateA * 6e4), `${pretty2(d.late[0].num)}, ${d.late[0].a.city} à ${d.late[0].b.city}`]); if (old.length && nap.length) f.push([nap.length > 1 ? 'Nouveaux aéroports' : 'Nouvel aéroport', nap.length, nap.join(', ')]);
+    return `<div class="recap">${f.map(([a, b, c], i) => `<div style="--c:${HUE[i % 6]}"><span>${a}</span><b>${esc(b)}</b><span>${esc(c)}</span></div>`).join('')}</div><button class="go" data-act="card-year" data-y="${y}" style="width:100%;margin-top:16px">Créer ma carte ${y}</button>`;
+  }
+};
+async function shareStat(k, b) {
+  const l = done(), s = Core.stats(l), d = delays(l), cv = document.createElement('canvas'); b.disabled = true;
+  const o = k === 'avions' ? {bg: ['#cbbcff', '#b4e4ff'], ink: '#0c2350', kick: 'Avion le plus pris', big: short(s.ac[0][0]), line: pl(s.ac[0][1], 'vol'), art: Art.jet(s.ac[0][0])} : {bg: ['#ff3b30', '#4a0508'], ink: '#fff', kick: 'Perdu en retards', big: span(d.min * 6e4), line: `${pl(d.late.length, 'vol')} en retard, ${span(d.avg * 6e4)} en moyenne`};
+  try { await Card.stat(cv, {...o, foot: `Passeport de vol, ${S.year === 'all' ? 'depuis ' + years().at(-1) : S.year}`}); await dl.save({filename: `${k}.png`, data: await new Promise(r => cv.toBlob(r, 'image/png'))}); } catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Partage impossible ici.'); } }
+  b.disabled = false;
+}
+
+/* ---------- calendrier ---------- */
+function ics(list) {
+  const z = ms => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, ''), t = x => String(x).replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n'), fold = x => { const o = []; for (let c = [...x]; c.length; ) o.push(c.splice(0, 36).join('')); return o.join('\r\n '); };
+  const ev = list.map(v => ['BEGIN:VEVENT', `UID:${v.id}@mes-vols`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(v.d)}`, `DTEND:${z(v.r)}`, `SUMMARY:${t(`Vol ${pretty2(v.num)} ${v.a.city} – ${v.b.city}`)}`, `LOCATION:${t(`${v.a.name} (${v.from})`)}`,
+    `DESCRIPTION:${t([`Départ ${hm(v.d, v.a.tz)} (${v.from}), arrivée ${v.guess ? 'estimée ' : ''}${hm(v.r, v.b.tz)} heure locale (${v.to})`, v.termD && 'Terminal ' + v.termD, v.gate && 'Porte ' + v.gate, v.seat && 'Siège ' + v.seat].filter(Boolean).join('\n'))}`,
+    ...[['-P1D', 'Vol demain'], ['-PT3H', 'Vol dans 3 heures']].flatMap(([g, m]) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${g}`, `DESCRIPTION:${t(`${m} : ${pretty2(v.num)}`)}`, 'END:VALARM']), 'END:VEVENT'].map(fold).join('\r\n'));
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mes vols//FR', ...ev, 'END:VCALENDAR', ''].join('\r\n');
+}
+const coming = () => views().filter(v => !v.off && !v.notime && v.d > Date.now());
+async function saveIcs(list, name) { try { await dl.save({filename: name + '.ics', data: new Blob([ics(list)], {type: 'text/calendar'})}); } catch (e) { if (e?.name !== 'AbortError') toast('Export du calendrier impossible ici.'); } }
+
+/* ---------- réglages ---------- */
+function settings() {
+  const n = coming().length, row = (k, i, t, x) => `<details data-d="${k}" ${S.open === k ? 'open' : ''}><summary>${Icon[i]}<span>${t}</span>${Icon.next}</summary><div>${x}</div></details>`, grp = (t, x) => `<h3 class="cap">${t}</h3><div class="set">${x}</div>`;
+  return grp('Alertes et ajouts', row('cal', 'cal', 'Calendrier et rappels', `<p>Mets tes vols à venir dans ton calendrier, avec un rappel la veille et trois heures avant. Le calendrier les montre aussi sur ta montre et dans ses widgets.</p>${dl ? `<button data-act="ics" ${n ? '' : 'disabled'}>${n ? `Exporter ${pl(n, 'vol')}` : 'Aucun vol à venir'}</button>` : '<p>Export indisponible ici.</p>'}<p>Si un horaire change, exporte de nouveau.</p>`) + (SOLO ? '' : row('mail', 'mail', 'Ajouter depuis Gmail', '<p>Cherche tes confirmations de vol dans tes mails.</p><button data-act="gmail">Ouvrir</button>')))
+    + grp('Personnaliser', row('nom', 'user', 'Mon nom', `<label>Affiché sur tes cartes<input id="f-name" maxlength="40" autocomplete="off" placeholder="Ton prénom ou ton pseudo" value="${esc(S.look.name)}"></label>`) + row('unit', 'unit', 'Unités', `<p>Distances</p>${seg('unit', [['km', 'Kilomètres'], ['mi', 'Miles'], ['nm', 'Nautiques']], S.unit)}`))
+    + grp('Gérer', (SOLO ? row('imp', 'inn', 'Importer des vols', '<p>Un export Flighty (.csv) ou une sauvegarde (.json). Les doublons sont ignorés.</p><button data-act="file">Choisir un fichier</button>') : '') + row('exp', 'out', 'Exporter mes vols', `<p>Une copie de tes ${S.flights.length} vols, à garder en lieu sûr.</p><button data-act="backup" ${S.flights.length && dl && !S.demo ? '' : 'disabled'}>Exporter</button>`) + row('del', 'bin', 'Tout effacer', `<p>Supprime tous les vols de l’appli.</p><button data-act="wipe" class="danger" ${S.flights.length && !S.demo ? '' : 'disabled'}>${S.sure ? 'Toucher encore pour confirmer' : `Effacer ${S.flights.length} vols`}</button>`))
+    + grp('Aide', row('faq', 'help', 'Questions fréquentes', '<p><b>Où sont mes vols ?</b><br>' + (SOLO ? 'Uniquement sur ce téléphone. Exporte-les de temps en temps.' : 'Dans ton espace privé de cette page Claude.') + '</p><p><b>L’avion est-il suivi en direct ?</b><br>Non, sa position est calculée avec les horaires. Chaque vol a un lien vers Flightradar24.</p><p><b>Puis-je avoir des alertes de retard ?</b><br>Pas depuis cette appli. Les rappels du calendrier suivent l’horaire que tu as saisi.</p>') + row('new', 'star', 'Nouveautés', '<p>Passeport en cartes, statistiques de retards et d’avions, bilan de l’année, recherche et tri des vols passés, calendrier, unités et réglages.</p>'));
+}
+document.addEventListener('toggle', e => { const d = e.target.dataset?.d; if (!d || !e.target.isConnected) return; if (e.target.open) { S.open = d; for (const x of document.querySelectorAll('details[data-d][open]')) if (x !== e.target) x.open = false; } else if (S.open === d) S.open = ''; }, true);
 
 /* ---------- cartes de passeport ---------- */
 let blob = null, url = '', turn = 0;
 const seg = (attr, l, cur) => `<div class="seg">${l.map(([k, t]) => `<button data-${attr}="${k}" aria-pressed="${k === cur}">${t}</button>`).join('')}</div>`;
 function studio(years) {
   setTimeout(paint);
-  return `<button class="flat" data-act="card-off" style="padding:0;margin:-8px 0 6px">Passeport</button><h2>Ma carte</h2><img id="cardimg" alt="Aperçu de ta carte de passeport" ${url ? `src="${url}"` : ''}>
+  return `<img id="cardimg" alt="Aperçu de ta carte de passeport" ${url ? `src="${url}"` : ''}>
   <p class="lab">Format</p>${seg('size', Object.entries(Card.sizes).map(([k, x]) => [k, x[2]]), S.look.size)}
   <p class="lab">Couleur</p><div class="sw">${Object.entries(Card.looks).map(([k, x]) => `<button data-look="${k}" aria-pressed="${k === S.look.look}" aria-label="${x.name}" style="background:${x.swatch}"></button>`).join('')}</div>
   <p class="lab">Période</p>${seg('year', [['all', 'Toujours'], ...years.map(y => [y, y])], S.year)}
@@ -176,7 +276,7 @@ function studio(years) {
 let job1 = Promise.resolve(); const paint = () => job1 = compose();
 async function compose() {
   const n = ++turn, list = done(), ys = list.map(yr).sort(), cv = document.createElement('canvas'); if (!list.length) return;
-  await Card.draw(cv, {list, stats: Core.stats(list), ...S.look, label: ys[0] === ys.at(-1) ? ys[0] : `${ys[0]} – ${ys.at(-1)}`});
+  await Card.draw(cv, {list, stats: Core.stats(list), ...S.look, unit: UNIT[S.unit], label: ys[0] === ys.at(-1) ? ys[0] : `${ys[0]} – ${ys.at(-1)}`});
   const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (n !== turn) return; const old = url; blob = b; url = URL.createObjectURL(b);
   const i = $('#cardimg'); if (i) i.src = url; if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
 }
@@ -190,7 +290,7 @@ function form() {
   S.draft ??= {}; const e = !!S.draft.id;
   if (S.found) return panel.innerHTML = review();
   const seg = e ? '' : `<div class="seg">${(SOLO ? [['main', 'À la main'], ['file', 'Importer et sauvegarder']] : [['main', 'À la main'], ['text', 'Coller un texte'], ['gmail', 'Depuis Gmail']]).map(([k, l]) => `<button data-mode="${k}" aria-pressed="${S.mode === k}">${l}</button>`).join('')}</div>`;
-  let h = `<h2>${e ? 'Modifier le vol' : 'Ajouter un vol'}</h2>${seg}`;
+  let h = seg;
   if (!e && S.mode === 'text') h += `<label>Mail de confirmation, billet ou message<textarea id="f-text" rows="8" placeholder="Colle ici le texte de ta réservation">${esc(S.text)}</textarea></label><div id="tools" class="pad"></div>`;
   else if (!e && S.mode === 'file') h += `<p class="soft">Choisis un export Flighty (.csv) ou une sauvegarde de cette appli (.json). Les vols déjà présents ne sont pas ajoutés deux fois.</p>
     <label class="btn go" style="margin:16px 0;font-size:16px;color:#fff">Choisir un fichier<input id="f-file" type="file" accept=".csv,.json,text/csv,application/json" class="hide"></label>
@@ -200,7 +300,7 @@ function form() {
   else h += `<form id="form" novalidate>${inp('num', 'Numéro de vol', 'placeholder="AF1234" autocapitalize="characters"')}<div id="airline" class="soft" style="align-self:end;padding-bottom:11px"></div>
     ${inp('dep', 'Départ, heure locale', 'type="datetime-local"').replace('<label>', '<label class="w">')}<div id="tools" class="w"></div>${air('from', 'De')}${air('to', 'Vers')}
     ${inp('arr', 'Arrivée, heure locale (estimée si vide)', 'type="datetime-local"').replace('<label>', '<label class="w">')}
-    ${inp('seat', 'Siège')}${inp('cls', 'Classe')}${inp('ref', 'Réservation')}${inp('ac', 'Avion')}${inp('termD', 'Terminal de départ')}${inp('gate', 'Porte')}${inp('termA', 'Terminal d’arrivée')}${inp('gateA', 'Porte d’arrivée')}${inp('belt', 'Tapis bagages')}
+    ${inp('seat', 'Siège')}${inp('cls', 'Classe')}${inp('ref', 'Réservation')}${inp('ac', 'Avion')}${inp('reg', 'Immatriculation')}<label>Motif<select id="f-why" data-f="why">${['', 'Loisirs', 'Travail', 'Famille', 'Autre'].map(x => `<option ${x === (S.draft.why || '') ? 'selected' : ''} value="${x}">${x || 'Non précisé'}</option>`).join('')}</select></label>${inp('termD', 'Terminal de départ')}${inp('gate', 'Porte')}${inp('termA', 'Terminal d’arrivée')}${inp('gateA', 'Porte d’arrivée')}${inp('belt', 'Tapis bagages')}
     ${e ? inp('depNew', 'Nouveau départ si retard', 'type="datetime-local"').replace('<label>', '<label class="w">') + inp('arrNew', 'Nouvelle arrivée si retard', 'type="datetime-local"').replace('<label>', '<label class="w">') + `<label class="w row" style="font-size:16px;color:var(--ink)"><input type="checkbox" id="f-status" ${S.draft.status === 'cancelled' ? 'checked' : ''}>Vol annulé</label>` : ''}
     <label class="w">Notes<textarea id="f-notes" data-f="notes">${esc(S.draft.notes)}</textarea></label>
     <p id="ferr" class="err w" role="alert" hidden></p><div class="w row"><button class="go">${e ? 'Enregistrer' : 'Ajouter ce vol'}</button><button type="button" class="flat" data-act="cancel">Annuler</button></div></form>`;
@@ -310,9 +410,12 @@ function demo() {
 
 /* ---------- événements ---------- */
 const acts = {
+  settings() { S.back = S.view; S.sure = false; go('reglages'); }, leave() { go(S.back === 'passeport' ? 'passeport' : 'vols'); }, 'stat-off'() { S.stat = null; render(true); panel.scrollTop = 0; }, grab() { S.tall = !S.tall; render(true); },
+  'card-year'(b) { S.year = b.dataset.y; S.stat = null; acts.card(); }, ics() { saveIcs(coming(), 'mes-vols'); }, 'ics-one'() { const v = get(S.sel); saveIcs([v], v.num); },
+  async wipe() { if (!S.sure) { S.sure = true; render(true); return; } S.sure = false; const old = [...S.flights]; for (const f of old) { try { if (store) await store.doc(f.id).delete(); S.flights = S.flights.filter(x => x.id !== f.id); } catch { toast('Suppression interrompue. Réessaie.'); break; } } const gone = old.filter(f => !S.flights.some(x => x.id === f.id)); render(true); if (gone.length) toast(`${pl(gone.length, 'vol')} effacé${gone.length > 1 ? 's' : ''}`, 'Annuler', async () => { for (const f of gone) if (!await put(f)) break; render(true); }); },
   card() { S.card = true; render(true); panel.scrollTop = 0; }, 'card-off'() { S.card = false; render(true); panel.scrollTop = 0; },
   async 'save-card'(b) { if (!dl) return; b.disabled = true; try { let p; do { p = job1; await p; } while (p !== job1); await dl.save({filename: `passeport-${S.year === 'all' ? 'complet' : S.year}-${S.look.size}.png`, data: blob}); SOLO || toast('Image prête'); } catch (e) { console.warn(e); e?.name === 'AbortError' || toast('Téléchargement annulé. Tu peux aussi garder l’image avec un appui long.'); } b.disabled = false; },
-  back() { S.sel = null; render(true); panel.scrollTop = 0; }, demo,
+  back() { S.sel = null; if (S.from) { S.from = null; go('passeport'); return; } render(true); panel.scrollTop = 0; }, demo,
   'demo-off'() { S.demo = false; S.flights = S.real || []; S.sel = null; notice(); go('vols'); },
   file() { S.mode = 'file'; go('ajouter'); },
   async backup() { const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); try { await dl.save({filename: `mes-vols-${day}.json`, data: new Blob([JSON.stringify(S.flights, null, 1)], {type: 'application/json'})}); } catch (e) { if (e?.name !== 'AbortError') toast('Export impossible. Réessaie.'); } },
@@ -328,8 +431,10 @@ const acts = {
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.act) acts[d.act]?.(b); else if (d.open) { S.sel = d.open; if (S.view !== 'vols') go('vols'); else render(true); panel.scrollTop = 0; }
-  else if (d.year) { S.year = d.year; render(true); } else if (d.mode) { if (!busyJob) { S.mode = d.mode; form(); } }
+  if (d.act) acts[d.act]?.(b); else if (d.open) { S.sel = d.open; if (S.view !== 'vols') { S.from = 'passeport'; S.view = 'vols'; S.card = false; S.stat = null; history.pushState(null, '', '#vols'); } render(true); panel.scrollTop = 0; }
+  else if (d.year) { S.year = d.year; render(true); } else if (d.stat) { S.stat = d.stat; render(true); panel.scrollTop = 0; } else if (d.share) shareStat(d.share, b)
+  else if (d.unit) { S.unit = d.unit; keepPref(); render(true); } else if (d.dense) { S.dense = d.dense === '1'; keepPref(); render(true); }
+  else if (d.sort) { if (S.sort === d.sort) S.desc = !S.desc; else { S.sort = d.sort; S.desc = true; } const x = $('#sorts').scrollLeft; $('#sorts').innerHTML = sorts(); $('#sorts').scrollLeft = x; $('#past').innerHTML = past(); } else if (d.mode) { if (!busyJob) { S.mode = d.mode; form(); } }
   else if (d.size || d.look) { if (d.size) S.look.size = d.size; else S.look.look = d.look; keepLook(); render(true); }
   else if (d.code) choose(b.closest('.sug').id.slice(2), d.code);
 });
@@ -350,7 +455,8 @@ function suggest(k, l) { const s = $('#s-' + k); if (!s) return; s.innerHTML = l
 panel.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if (d.f) { S.draft[d.f] = t.value; if (d.f === 'num') carrier(); if (d.f === 'dep') delete S.draft.notime; } else if (d.ap) { S.draft[d.ap + 'Q'] = t.value; S.draft[d.ap] = ''; suggest(d.ap, Core.find(t.value)); }
-  else if (t.id === 'f-name') { S.look.name = t.value; keepLook(); paint(); }
+  else if (t.id === 'f-name') { S.look.name = t.value; keepLook(); if (S.card) paint(); }
+  else if (t.id === 'f-q') { S.q = t.value; $('#past').innerHTML = past(); }
   else if (t.id === 'f-text') S.text = t.value; else if (t.id === 'f-span') S.span = t.value; else if (t.id === 'f-status') S.draft.status = t.checked ? 'cancelled' : ''; else if (d.pick) S.found[d.pick].on = t.checked;
 });
 panel.addEventListener('keydown', e => { const k = e.target.dataset.ap; if (!k) return; const o = [...$('#s-' + k).children]; if (!o.length) return; const i = o.findIndex(x => x.classList.contains('on'));
@@ -369,12 +475,13 @@ panel.addEventListener('submit', async e => {
 setInterval(() => {
   if (!ready || document.hidden) return; const now = Date.now();
   for (const el of document.querySelectorAll('[data-c]')) { const v = get(el.dataset.c); if (v) el.textContent = head(v, now)[1]; }
-  const s = views().map(v => Core.phase(v, now)).join(); if (s !== lastSig) { if (lastSig && S.view !== 'ajouter') render(true); lastSig = s; }
+  const s = views().map(v => Core.phase(v, now)).join(); if (s !== lastSig) { if (lastSig && S.view !== 'ajouter') lightUp(); lastSig = s; }
 }, 5000);
 setInterval(() => { if (!document.hidden) Globe.ask(); }, 30000);
 
 /* ---------- démarrage ---------- */
 async function start(d = {}) {
+  try { const p = JSON.parse(localStorage.getItem('reglages')); if (p) { if (UNIT[p.unit]) S.unit = p.unit; S.dense = !!p.dense; } } catch {}
   try { const l = JSON.parse(localStorage.getItem('carte')); if (l) S.look = {size: Card.sizes[l.size] ? l.size : 'carte', look: Card.looks[l.look] ? l.look : 'nuit', name: String(l.name || '').slice(0, 40)}; } catch {}
   for (const k of ['draft', 'mode', 'text', 'found', 'sel', 'year', 'span', 'look']) if (d?.[k] != null) S[k] = d[k];
   try { Globe.world(await Core.load()); } catch (e) { console.error(e); panel.innerHTML = '<h2>Chargement impossible</h2><p class="soft">Les cartes et aéroports n’ont pas pu être chargés. Recharge la page.</p>'; return; }
