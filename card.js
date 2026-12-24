@@ -52,9 +52,15 @@ const Card = {
     if (who) txt(who, p, 200, 84, {w: 800, max: wide ? W * .5 : W - 2 * p});
     const S = [[stats.n, stats.n > 1 ? 'vols' : 'vol'], [stats.cc.length, 'pays'], [stats.ap.length, 'aéroports'], [stats.al.length, stats.al.length > 1 ? 'compagnies' : 'compagnie'], [nf(h) + ' h', 'en l’air']];
     const tour = `${(stats.km / 40075).toLocaleString('fr-FR', {maximumFractionDigits: 1})} fois le tour de la Terre`;
+    // logos des compagnies prises, de la plus fréquente à la moins fréquente
+    const codes = new Map(); for (const v of list) { const u = Core.logo(v.num); if (u) codes.set(u, (codes.get(u) || 0) + 1); }
+    const imgs = (await Promise.all([...codes].sort((a, b) => b[1] - a[1]).map(async ([u]) => { const i = new Image(); i.src = u; try { await i.decode(); return i; } catch {} }))).filter(Boolean);
+    const logos = (y, s, max) => { const g = s * .2, room = Math.floor((max + g) / (s + g)), n = imgs.length > room ? room - 1 : imgs.length;
+      imgs.slice(0, n).forEach((im, i) => { const x = p + i * (s + g), q = s * .15, b = s - 2 * q, r = im.width / im.height || 1, w = r > 1 ? b : b * r, h = r > 1 ? b / r : b; c.fillStyle = '#fff'; c.beginPath(); c.roundRect(x, y, s, s, s * .22); c.fill(); c.drawImage(im, x + (s - w) / 2, y + (s - h) / 2, w, h); });
+      if (n < imgs.length) txt('+' + (imgs.length - n), p + n * (s + g) + 6, y + s * .66, s * .42, {w: 800}); };
     const km = (y, px, max) => { const s = nf(stats.km * unit[0]); txt(s, p - 6, y, px, {w: 800, c: L.big, max}); txt(unit[2] + ', ' + tour, p, y + 58, 34, {c: L.soft, max: Math.max(max, 560)}); };
     const row = (items, y, px) => { const w = (W - 2 * p) / items.length; items.forEach(([n, l], i) => { txt(String(n), p + i * w, y, px, {w: 800, max: w - 16}); txt(l, p + i * w, y + 46, 32, {c: L.soft, max: w - 16}); }); };
-    if (wide) { km(480, 190, W * .42); row(S, 760, 92); } else if (size === 'carre') { km(990, 230, W - 2 * p); row(S, 1190, 88); } else { km(1290, 260, W - 2 * p); row(S.slice(0, 3), 1500, 110); row(S.slice(3), 1670, 110); }
+    if (wide) { km(450, 190, W * .42); logos(556, 72, W - 2 * p); row(S, 760, 92); } else if (size === 'carre') { km(935, 220, W - 2 * p); logos(1024, 76, W - 2 * p); row(S, 1190, 88); } else { km(1215, 250, W - 2 * p); logos(1306, 84, W - 2 * p); row(S.slice(0, 3), 1500, 110); row(S.slice(3), 1670, 110); }
     const z = s => Core.norm(s).toUpperCase().replace(/[^A-Z0-9]+/g, '<'), mrz = (`VOL<${z(who || 'voyageur')}<<${stats.n}VOLS<${Math.round(stats.km * unit[0])}${unit[1].toUpperCase()}<${stats.ap.slice(0, 3).map(a => a[0]).join('<')}` + '<'.repeat(60)).slice(0, mrzN);
     c.font = '400 40px "B612 Mono",monospace'; txt(mrz, p, foot, 40 * (W - 2 * p) / c.measureText(mrz).width, {mono: true, w: 400});
   }

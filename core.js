@@ -1,13 +1,13 @@
 // Fonctions pures : aéroports, fuseaux horaires, distances, statistiques.
 const Core = {
-  airports: [], byCode: {}, airlines: {},
+  airports: [], byCode: {}, airlines: {}, logos: {},
   // Noms français des villes les plus courantes ; les autres gardent leur nom d'origine.
   fr: {LHR:'Londres',LGW:'Londres',STN:'Londres',LTN:'Londres',LCY:'Londres',EDI:'Édimbourg',BRU:'Bruxelles',CRL:'Charleroi',GVA:'Genève',BSL:'Bâle-Mulhouse',MLH:'Bâle-Mulhouse',BCN:'Barcelone',MAD:'Madrid',SVQ:'Séville',VLC:'Valence',AGP:'Malaga',PMI:'Palma de Majorque',FCO:'Rome',CIA:'Rome',MXP:'Milan',LIN:'Milan',BGY:'Milan Bergame',VCE:'Venise',NAP:'Naples',FLR:'Florence',LIS:'Lisbonne',ATH:'Athènes',JTR:'Santorin',CPH:'Copenhague',WAW:'Varsovie',KRK:'Cracovie',VIE:'Vienne',MUC:'Munich',FRA:'Francfort',CGN:'Cologne',HAM:'Hambourg',OTP:'Bucarest',KBP:'Kiev',TBS:'Tbilissi',CAI:'Le Caire',ALG:'Alger',RAK:'Marrakech',CMN:'Casablanca',TNG:'Tanger',FEZ:'Fès',DXB:'Dubaï',DWC:'Dubaï',AUH:'Abou Dabi',PEK:'Pékin',PKX:'Pékin',PVG:'Shanghai',SHA:'Shanghai',HKG:'Hong Kong',ICN:'Séoul',GMP:'Séoul',SIN:'Singapour',KUL:'Kuala Lumpur',SGN:'Hô Chi Minh-Ville',HAN:'Hanoï',MNL:'Manille',DEL:'New Delhi',BOM:'Bombay',DPS:'Bali Denpasar',MEX:'Mexico',HAV:'La Havane',YUL:'Montréal',YQB:'Québec',SFO:'San Francisco',MSY:'La Nouvelle-Orléans',RUN:'La Réunion',MRU:'Île Maurice',PTP:'Pointe-à-Pitre',FDF:'Fort-de-France',CAY:'Cayenne',PPT:'Papeete',NOU:'Nouméa',KEF:'Reykjavik',DUB:'Dublin',CDG:'Paris',ORY:'Paris',BVA:'Paris Beauvais',NCE:'Nice',LYS:'Lyon',MRS:'Marseille',ETM:'Eilat',MLE:'Malé',PPP:'Proserpine',AVV:'Melbourne Avalon',SEZ:'Mahé'},
   hubs: 'CDG ORY LHR JFK EWR FCO MXP HND NRT DXB PEK PVG ICN BKK IST LAX ORD YYZ GRU EZE BRU BCN',
   norm: s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
   async load() {
     const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f); return r.json(); };
-    const [a, l, w] = await Promise.all([get('airports.json'), get('airlines.json'), get('world.json')]);
+    const [a, l, w, g] = await Promise.all([get('airports.json'), get('airlines.json'), get('world.json'), get('logos.json').catch(() => ({}))]); this.logos = g;
     let cn; try { cn = new Intl.DisplayNames('fr', {type: 'region'}); } catch {}
     this.airports = a.map(([code, name, city, cc, lat, lon, tz, rank]) => {
       const c = this.fr[code] || city, country = cn?.of(cc) || cc;
@@ -21,6 +21,8 @@ const Core = {
     return this.airports.filter(a => q.split(/\s+/).every(w => a.key.includes(w))).map(a => [score(a), a]).sort((x, y) => y[0] - x[0]).slice(0, 6).map(x => x[1]);
   },
   airline(num) { return this.airlines[String(num).slice(0, 2)] || ''; },
+  // Logo de la compagnie en image, ou '' si on ne l'a pas
+  logo(num) { const c = String(num ?? '').slice(0, 2), s = Object.hasOwn(this.logos, c) && this.logos[c]; if (!s) return ''; return this.uri[c] ||= 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); }, uri: {},
   cleanNum: s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8),
   isLocal: s => /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s || '') && !isNaN(Date.parse(s + 'Z')),
   // Heure affichée à l'aéroport -> instant réel (gère l'heure d'été)

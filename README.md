@@ -16,3 +16,7 @@ Site statique, sans étape de compilation. Après un changement, lancer `python3
 ## Données
 
 Aéroports : OurAirports (domaine public). Compagnies : OpenFlights (ODbL). Cartes : Natural Earth via world-atlas.
+
+## Logos
+
+`logos.json` contient les logos des compagnies aériennes, issus de [Soaring Symbols](https://github.com/soaring-symbols/soaring-symbols). Ils appartiennent à leurs compagnies respectives, ne sont couverts par aucune licence de ce dépôt et servent uniquement à identifier les vols. Aucun lien ni partenariat avec ces compagnies.
