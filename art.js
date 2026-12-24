@@ -6,6 +6,9 @@ const Icon = {
   plane: `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" style="transform:rotate(45deg)" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>`,
   cal: svgI('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 2.500V7M16 2.500V7"/>'), mail: svgI('<rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M4 7l8 6 8-6"/>'), unit: svgI('<path d="M3 12h18M7 7h10M7 17h10M10 3h4M10 21h4"/>'), user: svgI('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'),
   inn: svgI('<path d="M12 3v12M8 11l4 4 4-4M4 17v4h16v-4"/>'), out: svgI('<path d="M12 15V3M8 7l4-4 4 4M4 17v4h16v-4"/>'), bin: svgI('<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>'), help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.400-1 .900-1 1.700M12 17v.010"/>'), star: svgI('<path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/>'),
+  dots: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.200"/><circle cx="12" cy="12" r="2.200"/><circle cx="19" cy="12" r="2.200"/></svg>',
+  pen: svgI('<path d="M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4"/>'), copy: svgI('<rect x="8" y="8" width="12" height="13" rx="2.500"/><path d="M16 8V5.500A2.500 2.500 0 0 0 13.500 3h-7A2.500 2.500 0 0 0 4 5.500v8A2.500 2.500 0 0 0 6.500 16H8"/>'),
+  gear: svgI('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/>'),
   one: svgI('<path d="M5 9h14M5 15h14"/>'), many: svgI('<path d="M5 6h14M5 12h14M5 18h14"/>')
 };
 const Art = {

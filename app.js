@@ -74,12 +74,13 @@ function route() {
   if (v !== S.view) { S.view = v; if (v !== 'vols') S.sel = null; S.card = false; S.stat = null; S.q = ''; S.tall = false; if (v !== 'ajouter') { S.mode = 'main'; S.draft = null; S.found = null; } }
   render(true); panel.scrollTop = 0;
 }
-addEventListener('hashchange', route);
+addEventListener('resize', () => menu(false));
+addEventListener('hashchange', () => { menu(false); route(); });
 document.addEventListener('click', e => { if (e.target.closest('[data-past]')) setTimeout(() => $('#passes')?.scrollIntoView(), 60); if (e.target.closest('nav a')) { S.from = null; if (e.target.closest('nav a').hash === location.hash) { S.sel = S.stat = null; S.card = false; render(true); panel.scrollTop = 0; } } });
 const years = () => [...new Set(flown().map(yr))].sort().reverse();
 const STATS = {vols: 'Statistiques', retards: 'Retards', avions: 'Avions', bilan: 'Bilan'};
 function bar() {
-  const b = (act, icon, l) => `<button class="round" data-act="${act}" aria-label="${l}">${icon}</button>`, n = S.look.name.trim(), me = `<button class="round me" data-act="settings" aria-label="Réglages">${n ? esc([...n][0].toUpperCase()) : Icon.user}</button>`;
+  const b = (act, icon, l) => `<button class="round" data-act="${act}" aria-label="${l}">${icon}</button>`, me = `<button class="round" id="menub" data-act="menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">${Icon.dots}</button>`;
   let t = 'Mes vols', l = '', r = me, tabs = false;
   if (S.view === 'ajouter') { t = S.found ? 'Vols trouvés' : S.draft?.id ? 'Modifier le vol' : 'Ajouter un vol'; r = b('cancel', Icon.close, 'Fermer'); }
   else if (S.view === 'reglages') { t = 'Réglages'; r = b('leave', Icon.close, 'Fermer'); }
@@ -88,6 +89,25 @@ function bar() {
   if (S.year !== 'all' && !years().includes(S.year)) S.year = 'all';
   $('#bar').innerHTML = `<div class="barrow">${l}<h1>${esc(t)}</h1><span class="btns">${r}</span></div>${tabs ? `<div class="tabs">${['all', ...years()].map(y => `<button data-year="${y}" aria-pressed="${y === S.year}">${y === 'all' ? 'Toujours' : y}</button>`).join('')}</div>` : ''}`;
 }
+// Menu déroulant : son contenu suit l'écran affiché
+function menuItems() {
+  const v = S.view === 'vols' && S.sel && get(S.sel), some = flown().length, n = coming().length, can = dl && S.flights.length && !S.demo;
+  if (v) return [['edit', 'pen', 'Modifier'], dl && !v.off && !v.notime && ['ics-one', 'cal', 'Ajouter au calendrier'], ['copy', 'copy', 'Copier pour un proche'], 0, ['del', 'bin', 'Supprimer ce vol', 'red-i']];
+  return [['m-add', 'plus', 'Ajouter un vol'], some && ['m-card', 'share', 'Créer ma carte'], some && ['m-recap', 'star', `Bilan ${years()[0]}`], 0, S.view === 'passeport' && !S.stat && some && ['m-dense', S.dense ? 'one' : 'many', S.dense ? 'Liste détaillée' : 'Liste compacte'], ['m-unit', 'unit', 'Unités'], dl && n && ['ics', 'cal', 'Exporter vers le calendrier'], 0, SOLO ? ['file', 'inn', 'Importer des vols'] : mcp && sample && ['gmail', 'mail', 'Chercher dans Gmail'], can && ['backup', 'out', 'Exporter mes vols'], 0, ['settings', 'gear', 'Réglages']];
+}
+function menu(open, focus) {
+  const m = $('#menu'), b = $('#menub'); if (open === !m.hidden) return; m.hidden = !open; b?.setAttribute('aria-expanded', open);
+  if (!open) { if (focus) b?.focus(); return; }
+  m.innerHTML = menuItems().filter(x => x || x === 0).map((x, i, a) => x ? `<button role="menuitem" data-act="${x[0]}" class="${x[3] || ''}">${Icon[x[1]]}<span>${esc(x[2])}</span></button>` : i && a[i - 1] ? '<hr>' : '').join('');
+  const q = b.getBoundingClientRect(); m.style.left = Math.max(12, q.right - m.offsetWidth) + 'px'; m.style.top = Math.max(12, Math.min(q.bottom + 8, innerHeight - m.offsetHeight - 16)) + 'px'; m.scrollTop = 0; if (focus) m.querySelector('button').focus();
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#menub')) menu(false); });
+document.addEventListener('keydown', e => {
+  if ($('#menu').hidden) return; if (e.key === 'Escape') return menu(false, true); if (e.key === 'Tab') return menu(false);
+  const l = [...$('#menu').querySelectorAll('button')], i = l.indexOf(document.activeElement), to = {ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1}[e.key];
+  if (to != null) { e.preventDefault(); l.at(to % l.length).focus(); }
+});
+function jump(view, fn) { if (location.hash !== '#' + view) history.pushState(null, '', '#' + view); S.view = view; S.sel = S.stat = S.from = null; S.card = false; fn?.(); render(true); panel.scrollTop = 0; }
 function render(force) {
   if (!ready) return; const app = $('#app').classList;
   app.toggle('typing', S.view !== 'vols'); app.toggle('tall', S.tall && S.view === 'vols');
@@ -410,6 +430,8 @@ function demo() {
 
 /* ---------- événements ---------- */
 const acts = {
+  menu(b, e) { menu($('#menu').hidden, e.detail === 0); }, 'm-add'() { go('ajouter'); }, 'm-card'() { jump('passeport', () => S.card = true); }, 'm-recap'() { jump('passeport', () => { S.year = years()[0]; S.stat = 'bilan'; }); },
+  'm-dense'() { S.dense = !S.dense; keepPref(); render(true); $('#passes')?.scrollIntoView(); }, 'm-unit'() { S.open = 'unit'; acts.settings(); },
   settings() { S.back = S.view; S.sure = false; go('reglages'); }, leave() { go(S.back === 'passeport' ? 'passeport' : 'vols'); }, 'stat-off'() { S.stat = null; render(true); panel.scrollTop = 0; }, grab() { S.tall = !S.tall; render(true); },
   'card-year'(b) { S.year = b.dataset.y; S.stat = null; acts.card(); }, ics() { saveIcs(coming(), 'mes-vols'); }, 'ics-one'() { const v = get(S.sel); saveIcs([v], v.num); },
   async wipe() { if (!S.sure) { S.sure = true; render(true); return; } S.sure = false; const old = [...S.flights]; for (const f of old) { try { if (store) await store.doc(f.id).delete(); S.flights = S.flights.filter(x => x.id !== f.id); } catch { toast('Suppression interrompue. Réessaie.'); break; } } const gone = old.filter(f => !S.flights.some(x => x.id === f.id)); render(true); if (gone.length) toast(`${pl(gone.length, 'vol')} effacé${gone.length > 1 ? 's' : ''}`, 'Annuler', async () => { for (const f of gone) if (!await put(f)) break; render(true); }); },
@@ -431,7 +453,8 @@ const acts = {
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.act) acts[d.act]?.(b); else if (d.open) { S.sel = d.open; if (S.view !== 'vols') { S.from = 'passeport'; S.view = 'vols'; S.card = false; S.stat = null; history.pushState(null, '', '#vols'); } render(true); panel.scrollTop = 0; }
+  if (d.act !== 'menu') menu(false);
+  if (d.act) acts[d.act]?.(b, e); else if (d.open) { S.sel = d.open; if (S.view !== 'vols') { S.from = 'passeport'; S.view = 'vols'; S.card = false; S.stat = null; history.pushState(null, '', '#vols'); } render(true); panel.scrollTop = 0; }
   else if (d.year) { S.year = d.year; render(true); } else if (d.stat) { S.stat = d.stat; render(true); panel.scrollTop = 0; } else if (d.share) shareStat(d.share, b)
   else if (d.unit) { S.unit = d.unit; keepPref(); render(true); } else if (d.dense) { S.dense = d.dense === '1'; keepPref(); render(true); }
   else if (d.sort) { if (S.sort === d.sort) S.desc = !S.desc; else { S.sort = d.sort; S.desc = true; } const x = $('#sorts').scrollLeft; $('#sorts').innerHTML = sorts(); $('#sorts').scrollLeft = x; $('#past').innerHTML = past(); } else if (d.mode) { if (!busyJob) { S.mode = d.mode; form(); } }
